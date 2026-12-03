@@ -144,7 +144,7 @@ function freeSpot(x: number, z: number, margin: number) {
   return !TREES.some((t) => Math.hypot(t.x - x, t.z - z) < 6 * t.s)
 }
 
-export function Diorama({ env, detail, budget }: { env: EnvController; detail: 0 | 1; budget: DioramaBudget }) {
+export function Diorama({ env, detail, budget, props = true }: { env: EnvController; detail: 0 | 1; budget: DioramaBudget; props?: boolean }) {
   const group = useRef<Group>(null)
   const uniforms: WoodUniforms = env.uniforms
 
@@ -250,7 +250,7 @@ export function Diorama({ env, detail, budget }: { env: EnvController; detail: 0
       c.updateMatrix()
       c.matrixAutoUpdate = false
     })
-  }, [set])
+  }, [set, props])
 
   useFrame(() => {
     set.grassUni.uTime.value = env.reducedMotion ? 0 : env.time
@@ -261,7 +261,7 @@ export function Diorama({ env, detail, budget }: { env: EnvController; detail: 0
   return (
     <group ref={group} name="diorama">
       <mesh geometry={geos.island} material={[mats.top, mats.side]} receiveShadow castShadow />
-      {TREES.map((t, i) => {
+      {props && TREES.map((t, i) => {
         const h = t.kind === 'cone' ? 62 * t.s : 26 * t.s
         return (
           <group key={i} position={[t.x, FLOOR_Y, t.z]} rotation={[0, i * 1.7, 0]}>
@@ -274,17 +274,17 @@ export function Diorama({ env, detail, budget }: { env: EnvController; detail: 0
           </group>
         )
       })}
-      {ROCKS.map((k, i) => (
+      {props && ROCKS.map((k, i) => (
         <mesh key={i} geometry={geos.rock} material={mats.rock} position={[k.x, FLOOR_Y + k.s * 0.35, k.z]} rotation={[i, i * 2.1, 0]} scale={[k.s, k.s * 0.7, k.s]} castShadow receiveShadow />
       ))}
-      {BUSHES.map((b, i) => (
+      {props && BUSHES.map((b, i) => (
         <mesh key={i} geometry={geos.bush} material={mats.tree[b.color]} position={[b.x, FLOOR_Y + b.s * 0.55, b.z]} scale={[b.s, b.s * 0.8, b.s]} castShadow receiveShadow />
       ))}
       {STONES.map((s, i) => (
         <mesh key={i} geometry={geos.stone} material={mats.stone} position={[s.x, FLOOR_Y, s.z]} scale={[s.r, 2, s.r * 0.8]} receiveShadow />
       ))}
-      {budget.grass > 0 && <primitive object={set.grassMesh} />}
-      {budget.flowers > 0 && <primitive object={set.flowerMesh} />}
+      {props && budget.grass > 0 && <primitive object={set.grassMesh} />}
+      {props && budget.flowers > 0 && <primitive object={set.flowerMesh} />}
     </group>
   )
 }

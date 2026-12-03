@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import dynamic from 'next/dynamic'
 import {
   HouseScene,
@@ -20,6 +20,12 @@ import {
   type WeatherType,
 } from '@/src/house'
 import { DEFAULT_ENV, WEATHER, type EnvState, type SharedState } from './state'
+import { getProps, setProps, usePropsState } from './props/store'
+import { lineupFrame } from './props/frames'
+
+// 3dgarden scenery test run (debug only): its own chunk, with GLTFLoader + DRACOLoader.
+// React.lazy (not next/dynamic): it renders inside the R3F canvas, where only three.js elements are allowed.
+const PropTestbed = lazy(() => import('./props/PropTestbed').then((m) => ({ default: m.PropTestbed })))
 
 // Tuning GUI (leva): on by default in the sandbox (hide it with ?nodebug), never part of the house module.
 const DebugPanel = dynamic(() => import('./DebugPanel'), { ssr: false })
@@ -49,6 +55,7 @@ export function Demo() {
   const [playing, setPlaying] = useState(false)
   const [paper, setPaper] = useState<PaperParams | undefined>()
   const [fov, setFov] = useState(25)
+  const props = usePropsState()
 
   const shared = useMemo<SharedState>(
     () => ({ look, mode, roofOpen, quality, autoRotate, playing, env }),
@@ -92,8 +99,10 @@ export function Demo() {
       clearTicket: () => house.current?.clearTicket(),
       sun: (h: number) => sunPosition(dateAtLocalHours(h)),
     }
+    ;(window as unknown as { __props?: unknown }).__props = { get: getProps, set: setProps, frame: lineupFrame }
     return () => {
       delete w.__demo
+      delete (window as unknown as { __props?: unknown }).__props
     }
   }, [debug])
 
@@ -131,7 +140,14 @@ export function Demo() {
           autoRotate={autoRotate}
           onQualityChange={setTier}
           className="h-[62dvh] w-full rounded-3xl bg-[#E8E4DE] shadow-sm"
-        />
+          scenery={{ props: !(debug && props.enabled) }}
+        >
+          {debug && props.enabled && (
+            <Suspense fallback={null}>
+              <PropTestbed />
+            </Suspense>
+          )}
+        </HouseScene>
       ) : (
         <div className="grid h-[62dvh] place-items-center rounded-3xl border border-dashed border-brand/30 text-sm opacity-60">
           Scene unmounted

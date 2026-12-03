@@ -14,6 +14,7 @@ import {
   type QualityTier,
 } from '@/src/house'
 import { WEATHER, type SharedState } from './state'
+import { PropsPanel } from './props/PropsPanel'
 
 /*
  * Debug GUI (PRD §8.3), loaded only with ?debug and never part of the house module.
@@ -419,7 +420,12 @@ export default function DebugPanel({ house, shared, setShared, tier, onOverrides
     }
   }, [shared])
 
-  return <Leva collapsed titleBar={{ title: tier ? `Tuning · ${tier}` : 'Tuning' }} />
+  return (
+    <>
+      <PropsPanel />
+      <Leva collapsed titleBar={{ title: tier ? `Tuning · ${tier}` : 'Tuning' }} />
+    </>
+  )
 }
 
 /* ---------- Presets ---------- */
