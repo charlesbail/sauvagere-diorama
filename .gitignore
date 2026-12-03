@@ -30,3 +30,4 @@ next-env.d.ts
 
 # Screenshots / reports
 /reports/
+.env*
