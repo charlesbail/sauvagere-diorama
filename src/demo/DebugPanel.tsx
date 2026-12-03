@@ -13,6 +13,7 @@ import {
   type PaperParams,
   type QualityTier,
 } from '@/src/house'
+import { DEFAULT_SHORE, setShore, type ShoreParams } from '@/src/house/scene/env/ground'
 import { WEATHER, type SharedState } from './state'
 import { PropsPanel } from './props/PropsPanel'
 
@@ -176,6 +177,24 @@ function overridesFrom(v: Flat): LookOverrides {
   }
 }
 
+/** Beach and lagoon (diorama): panel keys → shore params. */
+const SHORE_KEYS: Record<keyof ShoreParams, string> = {
+  band: 'shoreBand',
+  height: 'shoreHeight',
+  curve: 'shoreCurve',
+  grassFrom: 'grassFrom',
+  grassTo: 'grassTo',
+  grass: 'grassColor',
+  sand: 'sandColor',
+  wetSand: 'wetSandColor',
+  shallow: 'shallowColor',
+  lagoon: 'lagoonColor',
+  deep: 'deepColor',
+  shallowWidth: 'shallowWidth',
+}
+const shoreFlat = (p: ShoreParams): Flat => Object.fromEntries(Object.entries(SHORE_KEYS).map(([k, flat]) => [flat, p[k as keyof ShoreParams]]))
+const shoreFrom = (v: Flat) => Object.fromEntries(Object.entries(SHORE_KEYS).map(([k, flat]) => [k, v[flat]])) as unknown as ShoreParams
+
 const same = (a: unknown, b: unknown) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) < 1e-6 : a === b)
 
 export interface DebugPanelProps {
@@ -263,7 +282,28 @@ export default function DebugPanel({ house, shared, setShared, tier, onOverrides
       },
       { collapsed: true },
     ),
-    Environment: folder({ mode: { value: shared.mode, options: ['diorama', 'studio'] } }, { collapsed: true }),
+    Environment: folder(
+      {
+        mode: { value: shared.mode, options: ['diorama', 'studio'] },
+        Beach: folder({
+          shoreBand: { ...r(DEFAULT_SHORE.band, 20, 200, 1), label: 'slope width' },
+          shoreHeight: { ...r(DEFAULT_SHORE.height, 2, 40, 0.5), label: 'height' },
+          shoreCurve: { ...r(DEFAULT_SHORE.curve, 1, 5, 0.05), label: 'slope curve', hint: '1 = straight ramp, higher = flatter top, steeper at the water' },
+          grassFrom: { ...r(DEFAULT_SHORE.grassFrom, 0, 1, 0.01), label: 'grass from' },
+          grassTo: { ...r(DEFAULT_SHORE.grassTo, 0, 1, 0.01), label: 'grass to' },
+          grassColor: { value: DEFAULT_SHORE.grass, label: 'grass' },
+          sandColor: { value: DEFAULT_SHORE.sand, label: 'sand' },
+          wetSandColor: { value: DEFAULT_SHORE.wetSand, label: 'wet sand' },
+        }),
+        Water: folder({
+          shallowColor: { value: DEFAULT_SHORE.shallow, label: 'shallow' },
+          lagoonColor: { value: DEFAULT_SHORE.lagoon, label: 'lagoon' },
+          deepColor: { value: DEFAULT_SHORE.deep, label: 'deep' },
+          shallowWidth: { ...r(DEFAULT_SHORE.shallowWidth, 20, 400, 5), label: 'shallow width' },
+        }),
+      },
+      { collapsed: true },
+    ),
     'Post FX': folder(
       {
         ao: initialLook.ao,
@@ -389,6 +429,7 @@ export default function DebugPanel({ house, shared, setShared, tier, onOverrides
     if (JSON.stringify(o) !== sent.o) onOverrides(o)
     if (JSON.stringify(p) !== sent.p) onPaper(p)
     if (cur.fov !== sent.fov) onFov(cur.fov as number)
+    setShore(shoreFrom(cur))
     last.current = { o: JSON.stringify(o), p: JSON.stringify(p), fov: cur.fov as number }
     // Only keys that changed in the panel go back: echoing the whole store could undo a change
     // the page made a moment ago that the panel hasn't caught up with yet.
@@ -435,6 +476,7 @@ function defaults(): Flat {
     ...lookValues('plans'),
     fov: DEFAULT_FOV,
     message: DEFAULT_MESSAGE,
+    ...shoreFlat(DEFAULT_SHORE),
     ...Object.fromEntries(Object.entries(DEFAULT_PAPER).map(([k, val]) => [k === 'grain' ? 'paperGrain' : k, val])),
   }
 }

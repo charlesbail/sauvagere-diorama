@@ -22,7 +22,7 @@ import { palette } from '../../config/looks'
 import { createWoodMaterial, setFinish, type WoodUniforms } from '../woodMaterial'
 import { setWood } from '../geometry'
 import type { EnvController } from './controller'
-import { BASE, FLOOR_Y, L, SHORE_BAND, WATER_Y, heightAt, insideIsland, onBase, rng, shoreProfile, shoreRadius } from './ground'
+import { BASE, FLOOR_Y, L, heightAt, insideIsland, onBase, rng, shoreProfile, shoreRadius, useShore, type ShoreParams } from './ground'
 
 /*
  * Diorama mode (PRD §6.1, plus the new art-direction references): the house sits on a small
@@ -82,31 +82,28 @@ const TOP_RINGS = [0.35, 0.7]
 const BAND_STEPS = 30
 const UNDERWATER = -0.45
 
-const GRASS = new Color('#8fa883')
-const SAND = new Color('#e6d3a8')
-const WET_SAND = new Color('#cdb88c')
-
-function shoreColor(s: number, out: Color) {
-  out.copy(SAND).lerp(GRASS, MathUtils.smoothstep(s, 0.3, 0.75))
-  return out.lerp(WET_SAND, 1 - MathUtils.smoothstep(s, -0.05, 0.12))
-}
-
-function islandGeometry(): BufferGeometry {
+function islandGeometry(sh: ShoreParams): BufferGeometry {
+  const grass = new Color(sh.grass)
+  const sand = new Color(sh.sand)
+  const wet = new Color(sh.wetSand)
+  const water = FLOOR_Y - sh.height
   const pos: number[] = [0, FLOOR_Y, 0]
-  const col: number[] = [GRASS.r, GRASS.g, GRASS.b]
+  const col: number[] = [grass.r, grass.g, grass.b]
   const c = new Color()
   // Ring list: fractions of the flat top, then beach steps (s = distance inside / band).
   const rings: { top?: number; s?: number }[] = [...TOP_RINGS.map((top) => ({ top })), { top: 1 }]
   for (let k = 1; k <= BAND_STEPS; k++) rings.push({ s: 1 - (k / BAND_STEPS) * (1 - UNDERWATER) })
   for (const ring of rings) {
+    const s = ring.s ?? 1
+    // Sand → grass up the beach, wet sand at the waterline.
+    c.copy(sand).lerp(grass, MathUtils.smoothstep(s, sh.grassFrom, Math.max(sh.grassTo, sh.grassFrom + 0.01)))
+    c.lerp(wet, 1 - MathUtils.smoothstep(s, -0.05, 0.12))
+    const y = water + sh.height * shoreProfile(s, sh.curve)
     for (let j = 0; j < SEG; j++) {
       const a = (j / SEG) * Math.PI * 2 - Math.PI
       const R = shoreRadius(a)
-      const s = ring.s ?? 1
-      const r = ring.top !== undefined ? ring.top * (R - SHORE_BAND) : R - s * SHORE_BAND
-      const y = WATER_Y + (FLOOR_Y - WATER_Y) * shoreProfile(s)
+      const r = ring.top !== undefined ? ring.top * Math.max(R - sh.band, 10) : R - s * sh.band
       pos.push(Math.cos(a) * r, y, Math.sin(a) * r)
-      shoreColor(s, c)
       col.push(c.r, c.g, c.b)
     }
   }
@@ -128,26 +125,27 @@ function islandGeometry(): BufferGeometry {
   return g
 }
 
-/* Water: rings outward from under the beach, pale turquoise in the shallows, deeper further out. */
-const SHALLOW = new Color('#a6e6dc')
-const LAGOON = new Color('#5fcdc9')
-const DEEP = new Color('#3aa9bd')
-const WATER_RINGS = [-0.4 * SHORE_BAND, 0, 15, 40, 80, 140, 230, 380, 700]
+/* Water: rings outward from under the beach, pale in the shallows, deeper further out. */
 const WATER_FAR = 6000
 
-function waterGeometry(): BufferGeometry {
+function waterGeometry(sh: ShoreParams): BufferGeometry {
+  const shallow = new Color(sh.shallow)
+  const lagoon = new Color(sh.lagoon)
+  const deep = new Color(sh.deep)
+  const w = Math.max(sh.shallowWidth, 10)
+  const rings = [-0.4 * sh.band, 0, 0.1 * w, 0.3 * w, 0.6 * w, w, 1.6 * w, 2.7 * w, 5 * w]
   const pos: number[] = []
   const col: number[] = []
   const c = new Color()
-  const n = WATER_RINGS.length + 1
+  const n = rings.length + 1
   for (let k = 0; k < n; k++) {
-    const d = WATER_RINGS[k] ?? WATER_FAR
-    if (d < 140) c.copy(SHALLOW).lerp(LAGOON, MathUtils.smoothstep(d, 0, 140))
-    else c.copy(LAGOON).lerp(DEEP, MathUtils.smoothstep(d, 140, 700))
+    const d = rings[k] ?? WATER_FAR
+    if (d < w) c.copy(shallow).lerp(lagoon, MathUtils.smoothstep(d, 0, w))
+    else c.copy(lagoon).lerp(deep, MathUtils.smoothstep(d, w, 5 * w))
     for (let j = 0; j < SEG; j++) {
       const a = (j / SEG) * Math.PI * 2 - Math.PI
-      const r = k < WATER_RINGS.length ? shoreRadius(a) + d : WATER_FAR
-      pos.push(Math.cos(a) * r, WATER_Y, Math.sin(a) * r)
+      const r = k < rings.length ? shoreRadius(a) + d : WATER_FAR
+      pos.push(Math.cos(a) * r, FLOOR_Y - sh.height, Math.sin(a) * r)
       col.push(c.r, c.g, c.b)
     }
   }
@@ -231,6 +229,13 @@ export function Diorama({ env, detail, budget, props = true }: { env: EnvControl
   const group = useRef<Group>(null)
   const uniforms: WoodUniforms = env.uniforms
 
+  const shore = useShore()
+  // Ground and water follow the shore settings (debug panel); cheap to rebuild.
+  const ground = useMemo(() => ({ island: islandGeometry(shore), water: waterGeometry(shore) }), [shore])
+  useEffect(() => () => (ground.island.dispose(), ground.water.dispose()), [ground])
+  // Grass and flowers only move when the ground's shape changes, not its colours.
+  const shapeKey = `${shore.band}|${shore.height}|${shore.curve}`
+
   const set = useMemo(() => {
     const paint = (color: string, roughness = 0.85) => {
       const m = createWoodMaterial(uniforms, detail)
@@ -261,8 +266,6 @@ export function Diorama({ env, detail, budget, props = true }: { env: EnvControl
       tree: Object.fromEntries(Object.entries(TREE_COLORS).map(([k, v]) => [k, paint(v)])) as Record<keyof typeof TREE_COLORS, MeshStandardMaterial>,
     }
     const geos = {
-      island: islandGeometry(),
-      water: waterGeometry(),
       cone: setWood(new ConeGeometry(1, 1, 7, 1).translate(0, 0.5, 0), { grain: [0, 1, 0] }),
       lolly: setWood(new IcosahedronGeometry(1, 2), { grain: [0, 1, 0] }),
       trunk: setWood(new CylinderGeometry(1, 1.15, 1, 7).translate(0, 0.5, 0), { grain: [0, 1, 0] }),
@@ -332,7 +335,8 @@ export function Diorama({ env, detail, budget, props = true }: { env: EnvControl
         flowerMesh.dispose()
       },
     }
-  }, [uniforms, detail, env, budget.grass, budget.flowers])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [uniforms, detail, env, budget.grass, budget.flowers, shapeKey])
 
   useEffect(() => () => set.dispose(), [set])
 
@@ -342,7 +346,7 @@ export function Diorama({ env, detail, budget, props = true }: { env: EnvControl
       c.updateMatrix()
       c.matrixAutoUpdate = false
     })
-  }, [set, props])
+  }, [set, props, ground])
 
   useFrame(() => {
     set.grassUni.uTime.value = env.reducedMotion ? 0 : env.time
@@ -352,8 +356,8 @@ export function Diorama({ env, detail, budget, props = true }: { env: EnvControl
   const { mats, geos } = set
   return (
     <group ref={group} name="diorama">
-      <mesh geometry={geos.island} material={mats.ground} receiveShadow castShadow />
-      <mesh geometry={geos.water} material={mats.water} receiveShadow />
+      <mesh geometry={ground.island} material={mats.ground} receiveShadow castShadow />
+      <mesh geometry={ground.water} material={mats.water} receiveShadow />
       {props && TREES.map((t, i) => {
         const h = t.kind === 'cone' ? 62 * t.s : 26 * t.s
         return (

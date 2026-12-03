@@ -5,7 +5,7 @@ import { Box3, BoxGeometry, CanvasTexture, DoubleSide, EdgesGeometry, MathUtils,
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { Html, TransformControls } from '@react-three/drei'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
-import { FLOOR_Y, heightAt, insideIsland } from '@/src/house/scene/env/ground'
+import { FLOOR_Y, heightAt, insideIsland, useShore } from '@/src/house/scene/env/ground'
 import { loadMerged, type Loaded } from '../props/models'
 import { CELL, COLS, GRID, ROWS, type SceneryProp } from './format'
 import { addProp, beginDrag, dragTo, editorStore, endDrag, getEditor, setEditor, useEditor } from './store'
@@ -243,6 +243,7 @@ function GroundCatcher() {
 
 function Selection({ models }: { models: Map<string, Loaded> }) {
   const s = useEditor()
+  const shore = useShore()
   const invalidate = useThree((st) => st.invalidate)
   const [proxy] = useState(() => new Object3D())
   const prop = s.layout.find((p) => p.id === s.selected) ?? null
@@ -256,7 +257,7 @@ function Selection({ models }: { models: Map<string, Loaded> }) {
     proxy.scale.setScalar(prop.scale)
     proxy.updateMatrixWorld()
     invalidate()
-  }, [prop, s.dragging, proxy, invalidate])
+  }, [prop, s.dragging, proxy, invalidate, shore])
 
   const box = useMemo(() => {
     const l = prop && models.get(prop.model)

@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { DoubleSide, InstancedMesh, MathUtils, MeshStandardMaterial, Object3D, type BufferGeometry, type Material } from 'three'
 import { useThree, type ThreeEvent } from '@react-three/fiber'
 import { useSceneEnv } from '@/src/house/scene/env/context'
-import { BASE, heightAt } from '@/src/house/scene/env/ground'
+import { BASE, heightAt, useShore } from '@/src/house/scene/env/ground'
 import { createWoodMaterial, setFinish } from '@/src/house/scene/woodMaterial'
 import { setWood } from '@/src/house/scene/geometry'
 import { bakePaletteColors } from './recolour'
@@ -42,6 +42,7 @@ export function PropTestbed() {
   const { env, detail } = useSceneEnv()
   const invalidate = useThree((s) => s.invalidate)
   const st = usePropsState()
+  useShore() // props stand on the beach: re-place them when it changes
   const [loaded, setLoaded] = useState<Map<string, Loaded>>(new Map())
 
   // One request: the merged GLB (≈ 66 KB gzip).
@@ -130,6 +131,7 @@ const tmp = new Object3D()
 
 function ModelInstances({ geometry, material, props, casts }: { geometry: BufferGeometry; material: Material; props: SceneryProp[]; casts: boolean }) {
   const invalidate = useThree((s) => s.invalidate)
+  const shore = useShore()
   // Room to add props without rebuilding the mesh on every drop.
   const capacity = Math.max(16, Math.ceil((props.length + 1) / 16) * 16)
   const im = useMemo(() => {
@@ -153,7 +155,7 @@ function ModelInstances({ geometry, material, props, casts }: { geometry: Buffer
     im.computeBoundingSphere()
     im.computeBoundingBox()
     invalidate()
-  }, [im, props, invalidate])
+  }, [im, props, invalidate, shore])
 
   const onClick = (e: ThreeEvent<MouseEvent>) => {
     const s = getEditor()

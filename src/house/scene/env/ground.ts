@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react'
 import { houseConfig } from '../../config/houseConfig'
 import { computeLayout } from '../../config/layout'
 import type { SceneMode } from '../../config/environment'
@@ -74,33 +75,89 @@ export function shoreRadius(a: number): number {
   return r0 + (r1 - r0) * t
 }
 
+/** Beach and lagoon look (tunable from the sandbox's debug panel: setShore). */
+export interface ShoreParams {
+  /** Width of the beach, from the flat top down to the waterline (mm, measured inwards). */
+  band: number
+  /** Height of the island top above the water (mm). */
+  height: number
+  /** Beach profile: 1 = straight ramp, 2 = soft ease, higher = flatter top and steeper at the water. */
+  curve: number
+  /** Sand → grass blend, as fractions of the beach width from the waterline. */
+  grassFrom: number
+  grassTo: number
+  grass: string
+  sand: string
+  wetSand: string
+  shallow: string
+  lagoon: string
+  deep: string
+  /** How far out the shallow tint reaches (mm). */
+  shallowWidth: number
+}
+
+export const DEFAULT_SHORE: ShoreParams = {
+  band: 120,
+  height: 16,
+  curve: 2,
+  grassFrom: 0.3,
+  grassTo: 0.75,
+  grass: '#8fa883',
+  sand: '#e6d3a8',
+  wetSand: '#cdb88c',
+  shallow: '#a6e6dc',
+  lagoon: '#5fcdc9',
+  deep: '#3aa9bd',
+  shallowWidth: 140,
+}
+
+let shore: ShoreParams = DEFAULT_SHORE
+const shoreListeners = new Set<() => void>()
+export function getShore() {
+  return shore
+}
+export function setShore(patch: Partial<ShoreParams>) {
+  const next = { ...shore, ...patch }
+  if ((Object.keys(next) as (keyof ShoreParams)[]).every((k) => next[k] === shore[k])) return
+  shore = next
+  shoreListeners.forEach((l) => l())
+}
+function subscribeShore(l: () => void) {
+  shoreListeners.add(l)
+  return () => void shoreListeners.delete(l)
+}
+/** Re-renders when the shore changes. */
+export function useShore() {
+  return useSyncExternalStore(subscribeShore, getShore, getShore)
+}
+
 /** Water surface around the diorama island. */
-export const WATER_Y = FLOOR_Y - 16
-/** Width of the beach: from the flat top down to the waterline (mm, measured inwards). */
-export const SHORE_BAND = 120
+export function waterY() {
+  return FLOOR_Y - shore.height
+}
 
 /** Distance inside the shoreline, measured along the ray from the centre (negative = in the water). */
 export function shoreDistance(x: number, z: number): number {
   return shoreRadius(Math.atan2(z, x)) - Math.hypot(x, z)
 }
 
-/** Ease of the beach profile: 0 at the waterline, 1 on the flat top (s = distance / band). */
-export function shoreProfile(s: number): number {
+/** Beach profile: 0 at the waterline, 1 on the flat top (s = distance / band). */
+export function shoreProfile(s: number, curve = shore.curve): number {
   if (s >= 1) return 1
-  // Quadratic ease-out: flat where it meets the top, a clear slope where it meets the water,
-  // then the same slope continues under the water.
-  return s > 0 ? 1 - (1 - s) * (1 - s) : 2 * s
+  // Ease-out: flat where it meets the top, a clear slope where it meets the water, then the
+  // same slope continues under the water.
+  return s > 0 ? 1 - Math.pow(1 - s, curve) : curve * s
 }
 
 /** Diorama ground height at (x, z): flat top, smooth beach down into the water. */
 export function islandHeight(x: number, z: number): number {
-  return WATER_Y + (FLOOR_Y - WATER_Y) * shoreProfile(shoreDistance(x, z) / SHORE_BAND)
+  return waterY() + shore.height * shoreProfile(shoreDistance(x, z) / shore.band)
 }
 
 /** Where props stand: the island ground in diorama mode, the flat floor in the studio. */
 export function heightAt(x: number, z: number, mode: SceneMode = 'diorama'): number {
   if (mode === 'studio' || onBase(x, z)) return FLOOR_Y
-  return Math.max(islandHeight(x, z), WATER_Y - 40)
+  return Math.max(islandHeight(x, z), waterY() - 40)
 }
 
 export function insideIsland(x: number, z: number): boolean {
@@ -121,7 +178,7 @@ export function underRoof(x: number, z: number) {
 export function groundAt(x: number, z: number, mode: SceneMode): number | null {
   if (underRoof(x, z)) return null
   if (onBase(x, z)) return 0
-  if (mode === 'diorama') return insideIsland(x, z) ? islandHeight(x, z) : WATER_Y
+  if (mode === 'diorama') return insideIsland(x, z) ? islandHeight(x, z) : waterY()
   return FLOOR_Y
 }
 
