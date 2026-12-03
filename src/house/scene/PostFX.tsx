@@ -29,7 +29,7 @@ import type { EnvController } from './env/controller'
  * n8ao, ~85 KB gzipped, even when unused):
  *   render → [SSAO + bloom] → [depth of field + tone mapping + grade/grain] → [anti-aliasing]
  * One convolution effect per pass, as postprocessing requires.
- * The chain is rebuilt only when the tier changes; look values update effects in place.
+ * The chain is rebuilt only when the tier (or an effect's on/off switch) changes; look values update effects in place.
  */
 const TILT_FEATHER = 0.4
 
@@ -45,12 +45,17 @@ export function PostFX({ tier, post, env }: { tier: TierSettings; post: PostPara
   const invalidate = useThree((s) => s.invalidate)
   const kernel = post.dof.blur < 0.1 ? KernelSize.SMALL : post.dof.blur < 0.25 ? KernelSize.MEDIUM : KernelSize.LARGE
 
+  // Effects the tier runs, minus the ones switched off in the look (GUI).
+  const useAo = post.ao.enabled === false ? false : tier.ao
+  const useDof = post.dof.enabled === false ? 'none' : tier.dof
+  const useBloom = post.bloom.enabled !== false && tier.bloom
+
   const chain = useMemo(() => {
     const composer = new EffectComposer(gl, { frameBufferType: HalfFloatType, multisampling: 0 })
     composer.addPass(new RenderPass(scene, camera))
 
     let ssao: SSAOEffect | null = null
-    if (tier.ao) {
+    if (useAo) {
       const normalPass = new NormalPass(scene, camera)
       // Particles use custom vertex shaders the normal override material can't run: hide them.
       const render = normalPass.render.bind(normalPass)
@@ -61,25 +66,25 @@ export function PostFX({ tier, post, env }: { tier: TierSettings; post: PostPara
       }
       composer.addPass(normalPass)
       ssao = new SSAOEffect(camera, normalPass.texture, {
-        samples: tier.ao === 'half' ? 9 : 16,
-        rings: tier.ao === 'half' ? 4 : 7,
+        samples: useAo === 'half' ? 9 : 16,
+        rings: useAo === 'half' ? 4 : 7,
         radius: 0.08,
         luminanceInfluence: 0.45,
         bias: 0.02,
         worldDistanceThreshold: 4000,
         worldDistanceFalloff: 1000,
-        resolutionScale: tier.ao === 'half' ? 0.5 : 1,
+        resolutionScale: useAo === 'half' ? 0.5 : 1,
         depthAwareUpsampling: true,
       })
     }
-    const bloom = tier.bloom ? new BloomEffect({ mipmapBlur: true, luminanceSmoothing: 0.2 }) : null
+    const bloom = useBloom ? new BloomEffect({ mipmapBlur: true, luminanceSmoothing: 0.2 }) : null
     const first: Effect[] = []
     if (ssao) first.push(ssao)
     if (bloom) first.push(bloom)
     if (first.length) composer.addPass(new EffectPass(camera, ...first))
 
-    const tilt = tier.dof === 'tiltshift' ? new TiltShiftEffect({ feather: TILT_FEATHER, kernelSize: kernel, resolutionScale: 0.5 }) : null
-    const bokeh = tier.dof === 'bokeh' ? new DepthOfFieldEffect(camera, { resolutionScale: 0.5 }) : null
+    const tilt = useDof === 'tiltshift' ? new TiltShiftEffect({ feather: TILT_FEATHER, kernelSize: kernel, resolutionScale: 0.5 }) : null
+    const bokeh = useDof === 'bokeh' ? new DepthOfFieldEffect(camera, { resolutionScale: 0.5 }) : null
     if (bokeh) bokeh.target = new Vector3(...TARGET)
     const grade = new PaperGradeEffect()
     const tone = new ToneMappingEffect({ mode: ToneMappingMode.NEUTRAL })
@@ -92,7 +97,7 @@ export function PostFX({ tier, post, env }: { tier: TierSettings; post: PostPara
     composer.addPass(new EffectPass(camera, aa))
 
     return { composer, ssao, bloom, tilt, bokeh, grade }
-  }, [gl, scene, camera, tier, kernel])
+  }, [gl, scene, camera, tier, kernel, useAo, useDof, useBloom])
 
   useEffect(() => () => chain.composer.dispose(), [chain])
 

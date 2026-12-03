@@ -12,6 +12,12 @@ house.current?.setCameraShot('back-three-quarter')
 
 // Time and weather: omit both for live Vaugneray (clock + Open-Meteo), or set them.
 <HouseScene time={21.5} weather={{ type: 'rain', intensity: 0.7, wind: 5 }} />
+
+// Paper ticket out of the back slot (PRD §7). Resolves when the animation (and camera return) ends.
+await house.current?.printMessage('Bonjour Mamie !', { endMode: 'tear' })
+house.current?.setPrintPaused(true)
+house.current?.clearTicket()
+<HouseScene paper={{ feedSpeed: 30, stepped: false }} /> // defaults for every print
 ```
 
 - `index.ts` and `HouseScene.tsx` contain no three.js code. The 3D chunk (three + R3F + scene)
@@ -31,5 +37,9 @@ house.current?.setCameraShot('back-three-quarter')
   place, sun maths and the weather-code mapping in `config/environment.ts`.
 - Ambient motion (clouds, rain, grass) renders at a capped rate (24/30/60 fps by tier); a clear
   studio scene renders nothing while idle.
+- Prints queue: calls made before the 3D chunk is ready, or while a ticket is printing, play in
+  order. The ticket text is drawn on a canvas with the system monospace font (no font download);
+  it reads upright from behind the house. Parameters and defaults: `config/paper.ts`
+  (`DEFAULT_PAPER`). With reduced motion the feed runs 4x faster and the hum shake is off.
 - `?debug` (or the `debug` prop) exposes `window.__house` for tests: frame counter, shots,
-  orthographic elevations.
+  orthographic elevations, paper state.

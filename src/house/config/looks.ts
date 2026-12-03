@@ -45,10 +45,11 @@ export interface WoodParams {
 }
 
 export interface PostParams {
-  ao: { intensity: number; radius: number; falloff: number }
+  /** `enabled: false` turns an effect off even where the quality tier would run it. */
+  ao: { enabled?: boolean; intensity: number; radius: number; falloff: number }
   /** Tilt-shift sharp half-height in NDC (medium tier) and depth-of-field (high tier). */
-  dof: { blur: number; band: number; focusRange: number; bokehScale: number }
-  bloom: { intensity: number; threshold: number }
+  dof: { enabled?: boolean; blur: number; band: number; focusRange: number; bokehScale: number }
+  bloom: { enabled?: boolean; intensity: number; threshold: number }
   grade: { temperature: number; tint: number; saturation: number; contrast: number; brightness: number; vignette: number }
   grain: { amount: number; size: number }
 }

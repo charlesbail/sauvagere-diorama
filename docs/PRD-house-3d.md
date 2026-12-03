@@ -145,7 +145,7 @@ Exact positions are not critical for v1. Make the config easy to edit, and expos
 ## 6. Environment
 
 ### 6.1 Scene modes
-- **`studio`** (default): seamless backdrop or table, colour driven by the time of day.
+- **`studio`**: seamless backdrop or table, colour driven by the time of day.
 - **`diorama`**: a small ground patch around the base (grass and a few miniature trees), floating in a soft gradient. Grass is **instanced**, stylised and short, with wind sway. Trees are lollipop or cone shaped (sage, teal, mustard), like the Etsy references.
 
 ### 6.2 Day / night
@@ -249,6 +249,7 @@ After each milestone, take screenshots (front, back ¾, night, rain) and compare
 - `docs/references/art-direction/*`: scenery and mood (added at M3): low-poly island, bell-jar dioramas, toon lighthouse island, Tolan app screenshot.
 
 ## 12. Decisions made
+- Default scene mode: **`diorama`** (decided after M3, following the new art-direction references). `studio` stays available.
 - Finish: the cream walls are bare wood; every other part is the same wood, painted.
 - Roof height, chimneys and slot: measured from the PDF (§4). Confirm with the designer when the physical prototype exists.
 - Tower top: square pyramid.

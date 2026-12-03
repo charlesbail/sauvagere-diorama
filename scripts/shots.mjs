@@ -1,12 +1,12 @@
 // Milestone report: screenshots, plan overlays, fps under mobile emulation, lifecycle checks.
-// Usage: next build && next start -p 3100, then `node scripts/shots.mjs [all|shots|elev|fps|life]`.
+// Usage: next build && next start -p 3100, then `node scripts/shots.mjs [all|shots|env|paper|elev|fps|life]`.
 // Uses the installed Microsoft Edge (no browser download).
 import { chromium, devices } from 'playwright'
 import sharp from 'sharp'
 import { mkdirSync, writeFileSync } from 'node:fs'
 
 const URL = process.env.URL ?? 'http://localhost:3100/?debug'
-const OUT = process.env.OUT ?? 'reports/m3'
+const OUT = process.env.OUT ?? 'reports/m4'
 const what = process.argv[2] ?? 'all'
 mkdirSync(OUT, { recursive: true })
 
@@ -18,13 +18,15 @@ const browser = await chromium.launch({
 const errors = []
 const results = {}
 
-async function open(ctxOpts = {}) {
+/** Opens the demo; standard shots, elevations and baselines pin the studio (the page defaults to the diorama). */
+async function open(ctxOpts = {}, mode = 'studio') {
   const ctx = await browser.newContext({ deviceScaleFactor: 1, ...ctxOpts })
   const page = await ctx.newPage()
   page.on('console', (m) => (m.type() === 'error' || m.type() === 'warning') && errors.push(`[${m.type()}] ${m.text()}`))
   page.on('pageerror', (e) => errors.push(`[pageerror] ${e.message}`))
   await page.goto(URL)
   await page.waitForFunction(() => window.__house && window.__house.frames >= 1, null, { timeout: 30000 })
+  await page.evaluate((m) => window.__demo.setMode(m), mode)
   await page.waitForTimeout(700) // poster fade
   return { ctx, page }
 }
@@ -71,8 +73,11 @@ if (what === 'all' || what === 'shots') {
   await card(page).screenshot({ path: `${OUT}/shot-roof-open.png` })
   await page.getByRole('button', { name: 'Close roof' }).click()
   await page.waitForTimeout(1500)
-  // Poster for the PWA: three-quarter view, small JPEG.
+  // Poster for the PWA: the default view (diorama, three-quarter), small JPEG.
+  await page.evaluate(() => window.__demo.setMode('diorama'))
+  await page.waitForTimeout(1500)
   const buf = await card(page).screenshot()
+  await page.evaluate(() => window.__demo.setMode('studio'))
   await sharp(buf).resize({ width: 720 }).jpeg({ quality: 72, mozjpeg: true }).toFile('src/house/assets/poster.jpg')
   // Phone framing
   await ctx.close()
@@ -131,6 +136,132 @@ if (what === 'all' || what === 'env') {
   await phone.page.screenshot({ path: `${OUT}/phone-diorama.png` })
   await setEnv(phone.page, { ...DAY, time: times.night })
   await phone.page.screenshot({ path: `${OUT}/phone-diorama-night.png` })
+  await phone.ctx.close()
+}
+
+
+/* ---------- M4: paper ticket ---------- */
+const paperState = (page) => page.evaluate(() => window.__house.paper)
+/** Waits for the ticket to reach a phase (or later). */
+async function waitPhase(page, phases, timeout = 30000) {
+  await page.waitForFunction((ph) => ph.includes(window.__house.paper?.phase), phases, { timeout })
+}
+const MSG = 'Bonjour Mamie !\nOn pense fort à toi.\nGros bisous de Lyon.'
+if (what === 'all' || what === 'paper') {
+  const { ctx, page } = await open({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 }, 'diorama')
+  await setEnv(page, DAY, 4000)
+  const paper = {}
+  const zoom = async (name) => {
+    const buf = await card(page).screenshot({ path: `${OUT}/paper-${name}.png` })
+    // Close-up around the slot (back ¾ framing).
+    const m = await sharp(buf).metadata()
+    await sharp(buf)
+      .extract({ left: Math.round(m.width * 0.3), top: Math.round(m.height * 0.3), width: Math.round(m.width * 0.42), height: Math.round(m.height * 0.5) })
+      .toFile(`${OUT}/paper-${name}-zoom.png`)
+  }
+  const print = (opts) => page.evaluate(([t, o]) => { window.__done = false; window.__demo.print(t, o).then(() => (window.__done = true)) }, [MSG, opts])
+  const done = () => page.waitForFunction(() => window.__done, null, { timeout: 40000 })
+
+  // Camera follow: from the front ¾, the camera eases to the back ¾ while printing, then returns.
+  await shot(page, 'three-quarter')
+  const t0 = Date.now()
+  await print({ endMode: 'tear' })
+  await waitPhase(page, ['feed'])
+  await page.waitForTimeout(1200)
+  await zoom('feeding')
+  paper.feedState = await paperState(page)
+  await waitPhase(page, ['hold'])
+  await zoom('printed')
+  await waitPhase(page, ['return'])
+  await page.waitForTimeout(150)
+  await zoom('torn')
+  await done()
+  paper.tearCycleSeconds = +((Date.now() - t0) / 1000).toFixed(1)
+  await page.waitForTimeout(300)
+  await card(page).screenshot({ path: `${OUT}/paper-camera-returned.png` })
+
+  // Stay: hangs from the slot and stays until the next ticket.
+  await page.evaluate(() => window.__demo.clearTicket())
+  await shot(page, 'back-three-quarter')
+  await print({ endMode: 'stay', cameraFollow: false })
+  await done()
+  await zoom('stay')
+  // Stiff vs soft paper.
+  await page.evaluate(() => window.__demo.clearTicket())
+  await print({ endMode: 'stay', cameraFollow: false, stiffness: 1, curl: 0.8, stepped: false, feedSpeed: 80 })
+  await done()
+  await zoom('stay-stiff-curl')
+  await page.evaluate(() => window.__demo.clearTicket())
+  await print({ endMode: 'stay', cameraFollow: false, stiffness: 0, curl: 0, stepped: false, feedSpeed: 80, paperLength: 200 })
+  await done()
+  await zoom('stay-soft-long')
+
+  // Fly away.
+  await page.evaluate(() => window.__demo.clearTicket())
+  await print({ endMode: 'flyAway', cameraFollow: false, stepped: false, feedSpeed: 60 })
+  await waitPhase(page, ['end'])
+  await page.waitForTimeout(900)
+  await card(page).screenshot({ path: `${OUT}/paper-flyaway.png` })
+  await done()
+
+  // Pause / resume.
+  await page.evaluate(() => window.__demo.clearTicket())
+  await print({ endMode: 'stay', cameraFollow: false })
+  await waitPhase(page, ['feed'])
+  await page.waitForTimeout(800)
+  await page.evaluate(() => window.__demo.pausePrint(true))
+  const a = (await paperState(page)).fed
+  await page.waitForTimeout(800)
+  const b = (await paperState(page)).fed
+  await page.evaluate(() => window.__demo.pausePrint(false))
+  await page.waitForTimeout(600)
+  const c = (await paperState(page)).fed
+  paper.pause = { fedAtPause: +a.toFixed(1), fedAfter800msPaused: +b.toFixed(1), fedAfterResume: +c.toFixed(1) }
+  await done()
+
+  // Night print, rain print.
+  await page.evaluate(() => window.__demo.clearTicket())
+  await setEnv(page, { ...DAY, time: 22.5 }, 3500)
+  await print({ endMode: 'stay', cameraFollow: false })
+  await done()
+  await zoom('night')
+  await page.evaluate(() => window.__demo.clearTicket())
+  await setEnv(page, { ...DAY, type: 'rain', intensity: 0.7 }, 3500)
+  await print({ endMode: 'tear', cameraFollow: false })
+  await done()
+  await zoom('rain-torn')
+
+  // Queue: two prints in a row play one after the other.
+  await page.evaluate(() => window.__demo.clearTicket())
+  await setEnv(page, DAY, 3000)
+  const q = await page.evaluate(async () => {
+    const order = []
+    const a = window.__demo.print('Premier', { endMode: 'stay', cameraFollow: false, stepped: false, feedSpeed: 80 }).then(() => order.push(1))
+    const b = window.__demo.print('Second', { endMode: 'stay', cameraFollow: false, stepped: false, feedSpeed: 80 }).then(() => order.push(2))
+    const queued = window.__house.paper.queued
+    await Promise.all([a, b])
+    return { order, queuedRightAfter: queued }
+  })
+  paper.queue = q
+  // Idle after the ticket settles: on-demand rendering stops again.
+  await page.waitForTimeout(1500)
+  paper.idleFpsAfter = await measure(page, 2000)
+  results.paper = paper
+  await ctx.close()
+
+  // Phone: fps while printing (CPU 4x), medium tier.
+  const phone = await open({ ...devices['Pixel 7'] }, 'diorama')
+  const cdp = await phone.ctx.newCDPSession(phone.page)
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
+  await setEnv(phone.page, DAY, 5000)
+  await phone.page.evaluate(([t]) => { window.__done = false; window.__demo.print(t).then(() => (window.__done = true)) }, [MSG])
+  await waitPhase(phone.page, ['feed'])
+  results.paper.phonePrintFps = await measure(phone.page, 3000)
+  await phone.page.waitForFunction(() => window.__done, null, { timeout: 60000 })
+  await waitPhase(phone.page, ['idle'])
+  await phone.page.evaluate(() => window.__house.setShot('back-three-quarter', 0))
+  await phone.page.waitForTimeout(400)
+  await card(phone.page).screenshot({ path: `${OUT}/paper-phone-torn.png` })
   await phone.ctx.close()
 }
 

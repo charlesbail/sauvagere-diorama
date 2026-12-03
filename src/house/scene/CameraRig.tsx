@@ -10,6 +10,10 @@ import { SHOTS, TARGET, fitDistance } from './shots'
 
 export interface RigApi {
   setShot(shot: CameraShot, durationMs?: number): Promise<void>
+  /** Current camera position around the target (to come back to it later). */
+  save(): Spherical
+  /** Eases back to a saved position. */
+  restore(s: Spherical, durationMs?: number): Promise<void>
 }
 
 interface Props {
@@ -21,6 +25,7 @@ interface Props {
   container: HTMLElement | null
   apiRef: { current: RigApi | null }
   mode: SceneMode
+  fov: number
 }
 
 interface Tween {
@@ -39,7 +44,7 @@ const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 
  * Orbit camera (PRD §5.4): rotation + clamped polar angle and zoom, damping, no pan.
  * One finger orbits, two fingers pinch-zoom. Smooth transitions between named shots.
  */
-export function CameraRig({ initialShot, autoRotate, reducedMotion, enabled, container, apiRef, mode }: Props) {
+export function CameraRig({ initialShot, autoRotate, reducedMotion, enabled, container, apiRef, mode, fov }: Props) {
   // Pinned to the perspective camera, so a temporary debug camera doesn't rebuild the controls.
   const get = useThree((s) => s.get)
   const [camera] = useState(() => get().camera as PerspectiveCamera)
@@ -47,7 +52,7 @@ export function CameraRig({ initialShot, autoRotate, reducedMotion, enabled, con
   const invalidate = useThree((s) => s.invalidate)
   const controls = useRef<OrbitControlsImpl>(null)
   const tween = useRef<Tween | null>(null)
-  const fit = fitDistance(size.width / Math.max(size.height, 1), mode)
+  const fit = fitDistance(size.width / Math.max(size.height, 1), mode, fov)
   const lastFit = useRef(fit)
 
   const shotSpherical = (shot: CameraShot) => {
@@ -79,18 +84,22 @@ export function CameraRig({ initialShot, autoRotate, reducedMotion, enabled, con
 
   // Imperative API.
   useEffect(() => {
+    const go = (to: Spherical, durationMs: number) => {
+      tween.current?.resolve()
+      const from = new Spherical().setFromVector3(tmp.copy(camera.position).sub(target))
+      // Shortest way round.
+      while (to.theta - from.theta > Math.PI) to.theta -= Math.PI * 2
+      while (to.theta - from.theta < -Math.PI) to.theta += Math.PI * 2
+      return new Promise<void>((resolve) => {
+        tween.current = { from, to, t: 0, dur: reducedMotion ? 0 : durationMs, resolve }
+        invalidate()
+      })
+    }
     apiRef.current = {
+      save: () => new Spherical().setFromVector3(tmp.copy(camera.position).sub(target)),
+      restore: (s, durationMs = 1200) => go(s.clone(), durationMs),
       setShot(shot, durationMs = 1200) {
-        tween.current?.resolve()
-        const from = new Spherical().setFromVector3(tmp.copy(camera.position).sub(target))
-        const to = shotSpherical(shot)
-        // Shortest way round.
-        while (to.theta - from.theta > Math.PI) to.theta -= Math.PI * 2
-        while (to.theta - from.theta < -Math.PI) to.theta += Math.PI * 2
-        return new Promise<void>((resolve) => {
-          tween.current = { from, to, t: 0, dur: reducedMotion ? 0 : durationMs, resolve }
-          invalidate()
-        })
+        return go(shotSpherical(shot), durationMs)
       },
     }
     return () => {

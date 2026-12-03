@@ -17,11 +17,14 @@ import { Stage } from './env/Stage'
 import { Clouds } from './env/Clouds'
 import { Precipitation } from './env/Precipitation'
 import { Diorama } from './env/Diorama'
+import { Paper, type PrintApi } from './Paper'
+import { DEFAULT_PAPER } from '../config/paper'
 
 export interface HouseCanvasProps extends Omit<HouseSceneProps, 'className' | 'posterSrc' | 'ariaLabel' | 'time' | 'weather' | 'live' | 'onConditions'> {
   /** Moment and weather to show (resolved by the shell: live, cached or manual). */
   conditions: Conditions
   rigRef: { current: RigApi | null }
+  printRef: { current: PrintApi | null }
   invalidateRef: { current: (() => void) | null }
   /** Called when the GPU context is lost (true) or restored (false), so the shell can show the poster. */
   onContextLost?: (lost: boolean) => void
@@ -31,17 +34,20 @@ export interface HouseCanvasProps extends Omit<HouseSceneProps, 'className' | 'p
 export default function HouseCanvas({
   look = 'plans',
   overrides,
-  mode = 'studio',
+  mode = 'diorama',
   conditions,
   quality = 'auto',
   roofOpen = false,
   initialShot = 'three-quarter',
+  fov = FOV,
+  paper,
   autoRotate = false,
   debug = false,
   onReady,
   onQualityChange,
   onContextLost,
   rigRef,
+  printRef,
   invalidateRef,
 }: HouseCanvasProps) {
   const wrap = useRef<HTMLDivElement>(null)
@@ -59,6 +65,7 @@ export default function HouseCanvas({
   const resolved = useMemo(() => resolveLook(look, overrides), [look, overrides])
   // One environment controller per canvas; its uniforms are shared by every wood material.
   const env = useMemo(() => new EnvController(createWoodUniforms()), [])
+  const paperDefaults = useMemo(() => ({ ...DEFAULT_PAPER, ...paper }), [paper])
 
   useEffect(() => setContainer(wrap.current), [])
 
@@ -68,7 +75,7 @@ export default function HouseCanvas({
         frameloop={visible ? 'demand' : 'never'}
         dpr={[1, settings.dpr]}
         shadows={{ enabled: true, type: PCFShadowMap }}
-        camera={{ fov: FOV, near: 20, far: 8000 }}
+        camera={{ fov, near: 20, far: 8000 }}
         // Anti-aliasing and tone mapping happen in the post chain (PostFX).
         gl={{ antialias: false, powerPreference: 'high-performance', toneMapping: NeutralToneMapping, toneMappingExposure: resolved.exposure }}
         aria-hidden
@@ -79,6 +86,7 @@ export default function HouseCanvas({
         {mode === 'diorama' && <Diorama env={env} detail={settings.woodDetail} budget={settings.diorama} />}
         <Clouds env={env} mode={mode} />
         <Precipitation env={env} mode={mode} budget={settings.precip} />
+        <Paper env={env} mode={mode} defaults={paperDefaults} rigRef={rigRef} apiRef={printRef} reducedMotion={reducedMotion} />
         {/* Elevations (debug) compare flat renders with the plans: no post there. */}
         {!elevation && <PostFX tier={settings} post={resolved.post} env={env} />}
         <CameraRig
@@ -89,6 +97,7 @@ export default function HouseCanvas({
           container={container}
           apiRef={rigRef}
           mode={mode}
+          fov={fov}
         />
         {elevation && <ElevationCamera {...elevation} />}
         <Runtime
@@ -100,6 +109,7 @@ export default function HouseCanvas({
           debug={debug}
           setElevation={setElevation}
           rigRef={rigRef}
+          printRef={printRef}
           env={env}
           ambientFps={settings.ambientFps}
         />
@@ -157,11 +167,12 @@ interface RuntimeProps {
   debug: boolean
   setElevation: (e: Elevation | null) => void
   rigRef: { current: RigApi | null }
+  printRef: { current: PrintApi | null }
   env: EnvController
   ambientFps: number
 }
 
-function Runtime({ visible, onReady, onContextLost, invalidateRef, onSlow, debug, setElevation, rigRef, env, ambientFps }: RuntimeProps) {
+function Runtime({ visible, onReady, onContextLost, invalidateRef, onSlow, debug, setElevation, rigRef, printRef, env, ambientFps }: RuntimeProps) {
   const gl = useThree((s) => s.gl)
   const scene = useThree((s) => s.scene)
   const invalidate = useThree((s) => s.invalidate)
@@ -235,11 +246,14 @@ function Runtime({ visible, onReady, onContextLost, invalidateRef, onSlow, debug
       setElevation,
       setShot: (s: CameraShot, ms?: number) => rigRef.current?.setShot(s, ms),
       env,
+      get paper() {
+        return printRef.current?.state()
+      },
     }
     return () => {
       delete w.__house
     }
-  }, [debug, gl, scene, invalidate, setElevation, rigRef, env])
+  }, [debug, gl, scene, invalidate, setElevation, rigRef, printRef, env])
 
   return null
 }

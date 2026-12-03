@@ -1,7 +1,8 @@
 import type { LookName, LookOverrides } from './config/looks'
 import type { Conditions, SceneMode, Weather, WeatherType } from './config/environment'
+import type { PaperParams, PrintOptions, TicketEnd } from './config/paper'
 
-export type { Conditions, LookName, LookOverrides, SceneMode, Weather, WeatherType }
+export type { Conditions, LookName, LookOverrides, PaperParams, PrintOptions, SceneMode, TicketEnd, Weather, WeatherType }
 export type QualitySetting = 'auto' | QualityTier
 export type QualityTier = 'low' | 'medium' | 'high'
 export type CameraShot = 'front' | 'back' | 'three-quarter' | 'back-three-quarter' | 'top'
@@ -15,7 +16,7 @@ export interface HouseSceneProps {
   roofOpen?: boolean
   /** Shot used when the scene first appears. Use the handle's setCameraShot() to move later. */
   initialShot?: CameraShot
-  /** `studio` (object on a seamless backdrop) or `diorama` (small island with trees and grass). */
+  /** `diorama` (default: small island with trees and grass) or `studio` (object on a seamless backdrop). */
   mode?: SceneMode
   /**
    * Time of day: hours (0–24) on the clock in Vaugneray, or an absolute Date.
@@ -28,6 +29,10 @@ export interface HouseSceneProps {
   live?: boolean
   /** Reports the conditions in use (time, weather and where they come from). */
   onConditions?: (c: Conditions) => void
+  /** Default paper-ticket settings for every print (each printMessage call can override them). */
+  paper?: PrintOptions
+  /** Camera field of view in degrees (narrow = more miniature). Default 25. */
+  fov?: number
   /** Slow idle rotation. Ignored when the user prefers reduced motion. */
   autoRotate?: boolean
   /** Exposes diagnostics on window.__house. Defaults to true when the URL has ?debug. */
@@ -49,4 +54,13 @@ export interface HouseHandle {
   setCameraShot(shot: CameraShot, opts?: { durationMs?: number }): Promise<void>
   /** Requests a redraw (scene renders on demand). */
   invalidate(): void
+  /**
+   * Prints a message on a paper ticket coming out of the back slot (PRD §7).
+   * Resolves when the animation ends. Calls queue up; safe to call before the 3D has loaded.
+   */
+  printMessage(text: string, opts?: PrintOptions): Promise<void>
+  /** Pauses / resumes the running print animation. */
+  setPrintPaused(paused: boolean): void
+  /** Removes the current ticket (and cancels a running print). */
+  clearTicket(): void
 }

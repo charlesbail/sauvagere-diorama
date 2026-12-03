@@ -1,9 +1,10 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import dynamic from 'next/dynamic'
 import {
   HouseScene,
+  SAMPLE_MESSAGES,
   dateAtLocalHours,
   localHours,
   sunPosition,
@@ -12,14 +13,16 @@ import {
   type HouseHandle,
   type LookName,
   type LookOverrides,
+  type PaperParams,
   type QualitySetting,
   type QualityTier,
   type SceneMode,
   type WeatherType,
 } from '@/src/house'
+import { DEFAULT_ENV, WEATHER, type EnvState, type SharedState } from './state'
 
 // Debug GUI (leva) — fetched only with ?debug, never part of the house module.
-const TuningPanel = dynamic(() => import('./TuningPanel'), { ssr: false })
+const DebugPanel = dynamic(() => import('./DebugPanel'), { ssr: false })
 
 const SHOTS: { id: CameraShot; label: string }[] = [
   { id: 'front', label: 'Front' },
@@ -40,10 +43,26 @@ export function Demo() {
   const [autoRotate, setAutoRotate] = useState(false)
   const [mounted, setMounted] = useState(true)
   const [overrides, setOverrides] = useState<LookOverrides | undefined>()
-  const [mode, setMode] = useState<SceneMode>('studio')
+  const [mode, setMode] = useState<SceneMode>('diorama')
   const [env, setEnv] = useState<EnvState>(DEFAULT_ENV)
   const [conditions, setConditions] = useState<Conditions | null>(null)
   const [playing, setPlaying] = useState(false)
+  const [paper, setPaper] = useState<PaperParams | undefined>()
+  const [fov, setFov] = useState(25)
+
+  const shared = useMemo<SharedState>(
+    () => ({ look, mode, roofOpen, quality, autoRotate, playing, env }),
+    [look, mode, roofOpen, quality, autoRotate, playing, env],
+  )
+  const setShared = useCallback((s: SharedState) => {
+    setLook(s.look)
+    setMode(s.mode)
+    setRoofOpen(s.roofOpen)
+    setQuality(s.quality)
+    setAutoRotate(s.autoRotate)
+    setPlaying(s.playing)
+    setEnv(s.env)
+  }, [])
 
   // Play the 24 h cycle in ~48 s (state updates capped at 30/s).
   useEffect(() => {
@@ -67,6 +86,10 @@ export function Demo() {
       setMode,
       setLook,
       setRoofOpen,
+      setQuality,
+      print: (text: string, opts?: Partial<PaperParams>) => house.current?.printMessage(text, opts),
+      pausePrint: (p: boolean) => house.current?.setPrintPaused(p),
+      clearTicket: () => house.current?.clearTicket(),
       sun: (h: number) => sunPosition(dateAtLocalHours(h)),
     }
     return () => {
@@ -99,7 +122,9 @@ export function Demo() {
           roofOpen={roofOpen}
           mode={mode}
           time={env.manualTime ? env.time : undefined}
-          weather={env.manualWeather ? { type: env.type, intensity: env.intensity, wind: env.wind } : undefined}
+          weather={env.manualWeather ? { type: env.type, intensity: env.intensity, wind: env.wind, snowAccumulation: env.snow } : undefined}
+          paper={paper}
+          fov={fov}
           onConditions={setConditions}
           quality={quality}
           autoRotate={autoRotate}
@@ -120,6 +145,9 @@ export function Demo() {
         ))}
         <button className="btn" aria-pressed={roofOpen} onClick={() => setRoofOpen((v) => !v)}>
           {roofOpen ? 'Close roof' : 'Lift roof'}
+        </button>
+        <button className="btn" onClick={() => house.current?.printMessage(SAMPLE_MESSAGES[Math.floor(Math.random() * SAMPLE_MESSAGES.length)])}>
+          Print a message
         </button>
       </div>
 
@@ -186,7 +214,9 @@ export function Demo() {
         <p className="text-xs opacity-60">Unticked = live: the clock and Open-Meteo weather in Vaugneray.</p>
       </section>
 
-      {debug && <TuningPanel key={look} look={look} onChange={setOverrides} />}
+      {debug && (
+        <DebugPanel house={house} shared={shared} setShared={setShared} tier={tier} onOverrides={setOverrides} onPaper={setPaper} onFov={setFov} />
+      )}
       {debug && (
         <section className="grid gap-3 rounded-2xl bg-white/70 p-4 text-sm shadow-sm" aria-label="Debug controls">
           <h2 className="font-semibold">Debug</h2>
@@ -236,17 +266,6 @@ export function Demo() {
     </main>
   )
 }
-
-interface EnvState {
-  manualTime: boolean
-  time: number
-  manualWeather: boolean
-  type: WeatherType
-  intensity: number
-  wind: number
-}
-const DEFAULT_ENV: EnvState = { manualTime: false, time: 15, manualWeather: false, type: 'clear', intensity: 0.6, wind: 3 }
-const WEATHER: WeatherType[] = ['clear', 'cloudy', 'rain', 'snow', 'fog', 'storm']
 
 function formatHours(h: number) {
   const m = Math.round(h * 60) % (24 * 60)
