@@ -5,6 +5,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 import type { CameraShot } from '../types'
+import type { SceneMode } from '../config/environment'
 import { SHOTS, TARGET, fitDistance } from './shots'
 
 export interface RigApi {
@@ -19,6 +20,7 @@ interface Props {
   /** Element that receives the wheel gate and keyboard controls. */
   container: HTMLElement | null
   apiRef: { current: RigApi | null }
+  mode: SceneMode
 }
 
 interface Tween {
@@ -37,7 +39,7 @@ const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 
  * Orbit camera (PRD §5.4): rotation + clamped polar angle and zoom, damping, no pan.
  * One finger orbits, two fingers pinch-zoom. Smooth transitions between named shots.
  */
-export function CameraRig({ initialShot, autoRotate, reducedMotion, enabled, container, apiRef }: Props) {
+export function CameraRig({ initialShot, autoRotate, reducedMotion, enabled, container, apiRef, mode }: Props) {
   // Pinned to the perspective camera, so a temporary debug camera doesn't rebuild the controls.
   const get = useThree((s) => s.get)
   const [camera] = useState(() => get().camera as PerspectiveCamera)
@@ -45,7 +47,7 @@ export function CameraRig({ initialShot, autoRotate, reducedMotion, enabled, con
   const invalidate = useThree((s) => s.invalidate)
   const controls = useRef<OrbitControlsImpl>(null)
   const tween = useRef<Tween | null>(null)
-  const fit = fitDistance(size.width / Math.max(size.height, 1))
+  const fit = fitDistance(size.width / Math.max(size.height, 1), mode)
   const lastFit = useRef(fit)
 
   const shotSpherical = (shot: CameraShot) => {

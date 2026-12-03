@@ -1,13 +1,15 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import type { ComponentProps, ReactNode } from 'react'
-import { MathUtils } from 'three'
-import type { BufferGeometry, Group } from 'three'
+import { AdditiveBlending, MathUtils, PlaneGeometry, ShaderMaterial, Color } from 'three'
+import type { BufferGeometry, Group, PointLight } from 'three'
 import { useFrame } from '@react-three/fiber'
 import { houseConfig, type FacadeId, type Opening } from '../config/houseConfig'
 import { computeLayout } from '../config/layout'
 import type { Look } from '../config/looks'
 import { PieceGeometries, hipRoofGeometry, panel, pyramidGeometry } from './geometry'
-import { useHouseMaterials, type HouseMaterials } from './materials'
+import { WINDOW_LIGHT, useHouseMaterials, type HouseMaterials } from './materials'
+import type { WoodUniforms } from './woodMaterial'
+import type { EnvController } from './env/controller'
 
 const cfg = houseConfig
 const L = computeLayout(cfg)
@@ -71,10 +73,18 @@ interface HouseProps {
   reducedMotion: boolean
   /** 0 = low tier: simpler wood shader. */
   detail: 0 | 1
+  uniforms: WoodUniforms
+  env: EnvController
 }
 
-export function House({ look, roofOpen, reducedMotion, detail }: HouseProps) {
-  const mats = useHouseMaterials(look, detail)
+/** Windows that stay dark at night (facade, index): a lived-in house is never fully lit. */
+const DARK_WINDOWS = new Set(['left:1', 'back:4', 'right:0', 'towerBack:0'])
+const isWindow = (o: Opening) => o.y > 0
+
+export function House({ look, roofOpen, reducedMotion, detail, uniforms, env }: HouseProps) {
+  const mats = useHouseMaterials(look, detail, uniforms)
+  const glow = useMemo(() => createGlow(), [])
+  const interior = useRef<PointLight>(null)
   const pieces = useMemo(() => new PieceGeometries(cfg.openingDepth, cfg.openingBevel), [])
   const geo = useMemo(() => buildGeometries(), [])
 
@@ -82,9 +92,21 @@ export function House({ look, roofOpen, reducedMotion, detail }: HouseProps) {
     () => () => {
       pieces.dispose()
       geo.dispose()
+      glow.geometry.dispose()
+      glow.material.dispose()
     },
-    [pieces, geo],
+    [pieces, geo, glow],
   )
+
+  // Night: windows glow, light spills on the walls, the slot and the inside get a warm light.
+  useFrame(() => {
+    const n = env.night
+    for (const m of Object.values(mats.lit)) m.emissiveIntensity = n * 1.25
+    mats.slot.slot.emissive.set(WINDOW_LIGHT)
+    mats.slot.slot.emissiveIntensity = n * 0.5
+    glow.material.uniforms.uStrength.value = n * 0.55
+    if (interior.current) interior.current.intensity = n * 9000
+  })
 
   const { body, tower } = L
   const back = L.facades.back
@@ -106,6 +128,7 @@ export function House({ look, roofOpen, reducedMotion, detail }: HouseProps) {
       </group>
 
       <Interior mats={mats} />
+      <pointLight ref={interior} position={[BODY_CX, 70, 0]} color={WINDOW_LIGHT} intensity={0} distance={240} decay={2} />
 
       <M geometry={geo.tower} material={mats.slot.tower} />
       <M geometry={geo.pyramid} material={mats.slot.pyramid} position={[(tower.x0 + tower.x1) / 2, tower.height, (tower.z0 + tower.z1) / 2]} />
@@ -115,9 +138,23 @@ export function House({ look, roofOpen, reducedMotion, detail }: HouseProps) {
         const f = L.facades[id]
         return (
           <group key={id} position={f.origin} rotation={[0, f.rotY, 0]}>
-            {cfg.openings[id].map((o, i) => (
-              <Piece key={i} o={o} pieces={pieces} mats={mats} />
-            ))}
+            {cfg.openings[id].map((o, i) => {
+              const lit = isWindow(o) && !DARK_WINDOWS.has(`${id}:${i}`)
+              return (
+                <group key={i}>
+                  <Piece o={o} pieces={pieces} mats={mats} lit={lit} />
+                  {lit && (
+                    <mesh
+                      geometry={glow.geometry}
+                      material={glow.material}
+                      position={[o.x, o.y + o.h / 2, 0.3]}
+                      scale={[o.w * 2.8, o.h * 2.6, 1]}
+                      renderOrder={5}
+                    />
+                  )}
+                </group>
+              )
+            })}
           </group>
         )
       })}
@@ -133,9 +170,10 @@ export function House({ look, roofOpen, reducedMotion, detail }: HouseProps) {
   )
 }
 
-function Piece({ o, pieces, mats }: { o: Opening; pieces: PieceGeometries; mats: HouseMaterials }) {
-  if (o.kind === 'oval') return <M geometry={pieces.oval(o.w, o.h)} material={mats.paint[o.paint]} position={[o.x, o.y + o.h / 2, 0]} />
-  if (o.kind === 'rect') return <M geometry={pieces.rect(o.w, o.h)} material={mats.paint[o.paint]} position={[o.x, o.y + o.h / 2, 0]} />
+function Piece({ o, pieces, mats, lit }: { o: Opening; pieces: PieceGeometries; mats: HouseMaterials; lit: boolean }) {
+  const set = lit ? mats.lit : mats.paint
+  if (o.kind === 'oval') return <M geometry={pieces.oval(o.w, o.h)} material={set[o.paint]} position={[o.x, o.y + o.h / 2, 0]} />
+  if (o.kind === 'rect') return <M geometry={pieces.rect(o.w, o.h)} material={set[o.paint]} position={[o.x, o.y + o.h / 2, 0]} />
   const lowH = o.h - o.capHeight
   return (
     <>
@@ -219,4 +257,33 @@ function Roof({ open, instant, height, children }: { open: boolean; instant: boo
       {children}
     </group>
   )
+}
+
+/** Soft warm light spilling on the wall around a lit window (additive, no texture). */
+function createGlow() {
+  const geometry = new PlaneGeometry(1, 1)
+  const material = new ShaderMaterial({
+    uniforms: { uColor: { value: new Color(WINDOW_LIGHT) }, uStrength: { value: 0 } },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor;
+      uniform float uStrength;
+      varying vec2 vUv;
+      void main() {
+        float d = length(vUv - 0.5) * 2.0;
+        float a = pow(max(1.0 - d, 0.0), 2.2) * uStrength;
+        gl_FragColor = vec4(uColor * a, 1.0);
+        #include <colorspace_fragment>
+      }`,
+    transparent: true,
+    blending: AdditiveBlending,
+    depthWrite: false,
+    fog: false,
+  })
+  return { geometry, material }
 }

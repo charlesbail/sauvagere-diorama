@@ -1,6 +1,7 @@
 import type { LookName, LookOverrides } from './config/looks'
+import type { Conditions, SceneMode, Weather, WeatherType } from './config/environment'
 
-export type { LookName, LookOverrides }
+export type { Conditions, LookName, LookOverrides, SceneMode, Weather, WeatherType }
 export type QualitySetting = 'auto' | QualityTier
 export type QualityTier = 'low' | 'medium' | 'high'
 export type CameraShot = 'front' | 'back' | 'three-quarter' | 'back-three-quarter' | 'top'
@@ -14,6 +15,19 @@ export interface HouseSceneProps {
   roofOpen?: boolean
   /** Shot used when the scene first appears. Use the handle's setCameraShot() to move later. */
   initialShot?: CameraShot
+  /** `studio` (object on a seamless backdrop) or `diorama` (small island with trees and grass). */
+  mode?: SceneMode
+  /**
+   * Time of day: hours (0–24) on the clock in Vaugneray, or an absolute Date.
+   * Omitted → the current time in Vaugneray (updates every minute).
+   */
+  time?: number | Date
+  /** Weather to show. Omitted → live weather for Vaugneray (when `live`), else clear. */
+  weather?: Weather
+  /** Fetch live weather from Open-Meteo when `weather` is omitted. Default true. */
+  live?: boolean
+  /** Reports the conditions in use (time, weather and where they come from). */
+  onConditions?: (c: Conditions) => void
   /** Slow idle rotation. Ignored when the user prefers reduced motion. */
   autoRotate?: boolean
   /** Exposes diagnostics on window.__house. Defaults to true when the URL has ?debug. */

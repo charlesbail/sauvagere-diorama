@@ -14,13 +14,19 @@ export interface TierSettings {
   dof: 'none' | 'tiltshift' | 'bokeh'
   bloom: boolean
   aa: 'fxaa' | 'smaa'
+  /** Frame rate for ambient animation (clouds, rain, grass) when nothing else moves. */
+  ambientFps: number
+  /** Max rain drops / snow flakes. */
+  precip: { rain: number; snow: number }
+  /** Diorama grass blades and flowers. */
+  diorama: { grass: number; flowers: number }
 }
 
 /** PRD §5.5. */
 export const TIERS: Record<QualityTier, TierSettings> = {
-  low: { dpr: 1.5, shadowMapSize: 1024, contactShadows: true, woodDetail: 0, envLight: false, ao: false, dof: 'none', bloom: false, aa: 'fxaa' },
-  medium: { dpr: 2, shadowMapSize: 1024, contactShadows: false, woodDetail: 1, envLight: true, ao: 'half', dof: 'tiltshift', bloom: false, aa: 'smaa' },
-  high: { dpr: 2, shadowMapSize: 2048, contactShadows: false, woodDetail: 1, envLight: true, ao: 'full', dof: 'bokeh', bloom: true, aa: 'smaa' },
+  low: { dpr: 1.5, shadowMapSize: 1024, contactShadows: true, woodDetail: 0, envLight: false, ao: false, dof: 'none', bloom: false, aa: 'fxaa', ambientFps: 24, precip: { rain: 350, snow: 260 }, diorama: { grass: 0, flowers: 40 } },
+  medium: { dpr: 2, shadowMapSize: 1024, contactShadows: false, woodDetail: 1, envLight: true, ao: 'half', dof: 'tiltshift', bloom: false, aa: 'smaa', ambientFps: 30, precip: { rain: 800, snow: 520 }, diorama: { grass: 1100, flowers: 70 } },
+  high: { dpr: 2, shadowMapSize: 2048, contactShadows: false, woodDetail: 1, envLight: true, ao: 'full', dof: 'bokeh', bloom: true, aa: 'smaa', ambientFps: 60, precip: { rain: 1600, snow: 900 }, diorama: { grass: 2200, flowers: 110 } },
 }
 
 export const LOWER: Record<QualityTier, QualityTier> = { high: 'medium', medium: 'low', low: 'low' }

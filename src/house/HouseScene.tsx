@@ -1,10 +1,12 @@
 'use client'
 
-import { useEffect, useImperativeHandle, useRef, useState } from 'react'
+import { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import type { Ref } from 'react'
 import dynamic from 'next/dynamic'
 import type { RigApi } from './scene/CameraRig'
-import type { HouseHandle, HouseSceneProps } from './types'
+import type { Conditions, HouseHandle, HouseSceneProps } from './types'
+import { dateAtLocalHours } from './config/environment'
+import { useLiveConditions } from './live'
 import poster from './assets/poster.jpg'
 
 /*
@@ -23,8 +25,26 @@ export function HouseScene({
   ariaLabel = DEFAULT_LABEL,
   debug,
   onReady,
+  time,
+  weather,
+  live = true,
+  onConditions,
   ...rest
 }: HouseSceneProps & { ref?: Ref<HouseHandle> }) {
+  // Live data runs here, in the light shell: it works before (and without) the 3D chunk.
+  const liveNow = useLiveConditions({ weather: live && !weather })
+  // Keyed on values, not object identity: inline `weather={{...}}` props must not loop.
+  const timeKey = time instanceof Date ? time.getTime() : time
+  const { type: wType, intensity: wInt, wind: wWind, snowAccumulation: wSnow } = weather ?? {}
+  const conditions = useMemo<Conditions>(() => {
+    const date =
+      timeKey === undefined ? liveNow.date : time instanceof Date ? new Date(timeKey) : dateAtLocalHours(timeKey, liveNow.date)
+    if (wType) return { date, weather: { type: wType, intensity: wInt ?? 1, wind: wWind, snowAccumulation: wSnow }, source: 'manual' }
+    return { ...liveNow, date }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `time` is read through timeKey
+  }, [timeKey, wType, wInt, wWind, wSnow, liveNow])
+  useEffect(() => onConditions?.(conditions), [conditions, onConditions])
+
   const [ready, setReady] = useState(false)
   const [contextLost, setContextLost] = useState(false)
   const [urlDebug, setUrlDebug] = useState(false)
@@ -53,6 +73,7 @@ export function HouseScene({
     >
       <HouseCanvas
         {...rest}
+        conditions={conditions}
         debug={debug ?? urlDebug}
         rigRef={rigRef}
         invalidateRef={invalidateRef}

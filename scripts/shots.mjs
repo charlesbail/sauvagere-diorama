@@ -6,7 +6,7 @@ import sharp from 'sharp'
 import { mkdirSync, writeFileSync } from 'node:fs'
 
 const URL = process.env.URL ?? 'http://localhost:3100/?debug'
-const OUT = process.env.OUT ?? 'reports/m2'
+const OUT = process.env.OUT ?? 'reports/m3'
 const what = process.argv[2] ?? 'all'
 mkdirSync(OUT, { recursive: true })
 
@@ -30,11 +30,32 @@ async function open(ctxOpts = {}) {
 }
 
 const card = (page) => page.locator('[role="img"]').first()
+// Fixed conditions (the page defaults to the live clock and weather in Vaugneray).
+const setEnv = async (page, e, wait = 2600) => {
+  await page.evaluate((e) => window.__demo.setEnv(e), e)
+  await page.waitForTimeout(wait)
+}
+const DAY = { manualTime: true, time: 13, manualWeather: true, type: 'clear', intensity: 1, wind: 2 }
+/** Local hour (today) when the sun is at `el` degrees, morning or evening. */
+const hourAt = (page, el, evening) =>
+  page.evaluate(
+    ([el, evening]) => {
+      let best = 12
+      let err = 1e9
+      for (let h = evening ? 12 : 4; h < (evening ? 21 : 12); h += 1 / 60) {
+        const d = Math.abs(window.__demo.sun(h).elevation - el)
+        if (d < err) (err = d), (best = h)
+      }
+      return best
+    },
+    [el, evening],
+  )
 const shot = (page, s) => page.evaluate((s) => window.__house.setShot(s, 0), s).then(() => page.waitForTimeout(250))
 
 /* ---------- Perspective screenshots ---------- */
 if (what === 'all' || what === 'shots') {
   const { ctx, page } = await open({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 })
+  await setEnv(page, DAY)
   results.gpu = await page.evaluate(() => {
     const gl = window.__house.gl.getContext()
     const ext = gl.getExtension('WEBGL_debug_renderer_info')
@@ -56,8 +77,60 @@ if (what === 'all' || what === 'shots') {
   // Phone framing
   await ctx.close()
   const phone = await open({ ...devices['Pixel 7'] })
+  await setEnv(phone.page, DAY)
   await shot(phone.page, 'three-quarter')
   await phone.page.screenshot({ path: `${OUT}/phone-three-quarter.png` })
+  await phone.ctx.close()
+}
+
+/* ---------- M3: time of day, weather, diorama ---------- */
+if (what === 'all' || what === 'env') {
+  const { ctx, page } = await open({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 })
+  const times = {
+    dawn: await hourAt(page, 1, false),
+    golden: await hourAt(page, 4, true),
+    blue: await hourAt(page, -6, true),
+    night: 21.5,
+  }
+  results.envTimes = Object.fromEntries(Object.entries(times).map(([k, h]) => [k, `${Math.floor(h)}:${String(Math.round((h % 1) * 60)).padStart(2, '0')}`]))
+  const take = async (name, e, s = 'three-quarter', wait) => {
+    await setEnv(page, { ...DAY, ...e }, wait)
+    await shot(page, s)
+    await card(page).screenshot({ path: `${OUT}/env-${name}.png` })
+  }
+  for (const mode of ['studio', 'diorama']) {
+    await page.evaluate((m) => window.__demo.setMode(m), mode)
+    await page.waitForTimeout(800)
+    const p = mode === 'studio' ? '' : 'diorama-'
+    await take(`${p}day`, {})
+    await take(`${p}golden`, { time: times.golden })
+    await take(`${p}night`, { time: times.night })
+    await take(`${p}rain`, { type: 'rain', intensity: 0.8, wind: 5 })
+    await take(`${p}snow`, { type: 'snow', intensity: 0.9, wind: 2 }, 'three-quarter', 9000)
+    if (mode === 'studio') {
+      await take('dawn', { time: times.dawn })
+      await take('blue-hour', { time: times.blue })
+      await take('cloudy', { type: 'cloudy', intensity: 0.8 })
+      await take('fog', { type: 'fog', intensity: 0.9 })
+      await take('storm', { type: 'storm', intensity: 1, wind: 12 })
+      await take('night-back', { time: times.night }, 'back-three-quarter')
+      await page.evaluate(() => window.__demo.setRoofOpen(true))
+      await take('night-roof-open', { time: times.night }, 'three-quarter', 3000)
+      await page.evaluate(() => window.__demo.setRoofOpen(false))
+      await take('rain-back', { type: 'rain', intensity: 0.8, wind: 5 }, 'back-three-quarter')
+    } else {
+      await take('diorama-night-rain', { time: times.night, type: 'rain', intensity: 0.6 })
+      await take('diorama-front', {}, 'front')
+    }
+  }
+  await ctx.close()
+  const phone = await open({ ...devices['Pixel 7'] })
+  await phone.page.evaluate(() => window.__demo.setMode('diorama'))
+  await setEnv(phone.page, { ...DAY, type: 'cloudy', intensity: 0.5 })
+  await shot(phone.page, 'three-quarter')
+  await phone.page.screenshot({ path: `${OUT}/phone-diorama.png` })
+  await setEnv(phone.page, { ...DAY, time: times.night })
+  await phone.page.screenshot({ path: `${OUT}/phone-diorama-night.png` })
   await phone.ctx.close()
 }
 
@@ -100,6 +173,7 @@ if (what === 'all' || what === 'elev') {
   ]
   const { ctx, page } = await open({ viewport: { width: 1345, height: 897 } })
   // Make the scene fill the viewport for 1:1 pixel mapping.
+  await setEnv(page, DAY)
   await page.addStyleTag({ content: '[role="img"]{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;border-radius:0!important;z-index:50}' })
   await page.waitForTimeout(500)
   results.elevations = []
@@ -130,6 +204,13 @@ if (what === 'all' || what === 'elev') {
 }
 
 /* ---------- FPS: phone emulation, 4x CPU slowdown, continuous rendering (auto-rotate) ---------- */
+const ROTATE = 'label:has-text("Auto-rotate") input'
+// The checkbox sits below the card: toggle it, then bring the card back on screen
+// (off-screen rendering is paused by design).
+async function rotate(page, on) {
+  await (on ? page.check(ROTATE) : page.uncheck(ROTATE))
+  await page.evaluate(() => window.scrollTo(0, 0))
+}
 async function measure(page, ms = 5000) {
   const f0 = await page.evaluate(() => window.__house.frames)
   await page.waitForTimeout(ms)
@@ -143,15 +224,33 @@ if (what === 'all' || what === 'fps') {
     const { ctx, page } = await open({ ...devices['Pixel 7'] })
     const cdp = await ctx.newCDPSession(page)
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
-    await page.selectOption('select >> nth=1', q)
+    await page.selectOption('label:has-text("Quality") select', q)
     await page.waitForTimeout(800)
     const tier = await page.locator('text=/now: /').textContent().catch(() => '')
+    await setEnv(page, DAY, 5000) // let the blend from the live weather finish
     const idle = await measure(page, 2000)
-    await page.check('input[type=checkbox]')
+    await rotate(page, true)
     await page.waitForTimeout(800)
     const rotating = await measure(page, 5000)
-    await page.uncheck('input[type=checkbox]')
-    results.fps[q] = { tier: tier?.trim(), idleFps: idle, rotatingFps: rotating, dpr: devices['Pixel 7'].deviceScaleFactor }
+    await rotate(page, false)
+    // Heaviest M3 case: diorama (grass, trees) + rain, ambient loop then rotating.
+    await page.evaluate(() => window.__demo.setMode('diorama'))
+    await setEnv(page, { ...DAY, type: 'rain', intensity: 1, wind: 6 }, 3000)
+    const dioramaRainAmbient = await measure(page, 3000)
+    await rotate(page, true)
+    await page.waitForTimeout(800)
+    const dioramaRainRotating = await measure(page, 5000)
+    await rotate(page, false)
+    const tierAfter = await page.locator('text=/now: /').textContent().catch(() => '')
+    results.fps[q] = {
+      tier: tier?.trim(),
+      idleFps: idle,
+      rotatingFps: rotating,
+      dioramaRainAmbient,
+      dioramaRainRotating,
+      tierAfter: tierAfter?.trim(),
+      dpr: devices['Pixel 7'].deviceScaleFactor,
+    }
     await ctx.close()
   }
 }
@@ -161,9 +260,10 @@ if (what === 'all' || what === 'life') {
   const { ctx, page } = await open({ viewport: { width: 1280, height: 900 } })
   const cdp = await ctx.newCDPSession(page)
   const life = {}
+  await setEnv(page, DAY)
 
   // Off-screen pause while auto-rotating.
-  await page.check('input[type=checkbox]')
+  await rotate(page, true)
   await page.waitForTimeout(500)
   life.onScreenFps = await measure(page, 1500)
   await page.evaluate(() => {
@@ -184,7 +284,7 @@ if (what === 'all' || what === 'life') {
     window.scrollTo(0, 0)
   })
   await page.waitForTimeout(400)
-  await page.uncheck('input[type=checkbox]')
+  await rotate(page, false)
   life.warningsBeforeContextLoss = errors.length
 
   // Wheel gate: scroll passes through before engaging, zooms after a click.
@@ -228,6 +328,8 @@ if (what === 'all' || what === 'life') {
     await page.getByRole('button', { name: 'Unmount scene' }).click()
     await page.waitForTimeout(300)
     await page.getByRole('button', { name: 'Mount scene' }).click()
+    // The button sits below the card: bring the card back on screen (off-screen = paused).
+    await page.evaluate(() => window.scrollTo(0, 0))
     await page.waitForFunction(() => window.__house && window.__house.frames >= 1, null, { timeout: 20000 })
     await page.waitForTimeout(300)
   }

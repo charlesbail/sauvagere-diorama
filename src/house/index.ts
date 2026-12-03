@@ -7,6 +7,8 @@
  *   house.current?.setCameraShot('back-three-quarter')
  */
 export { HouseScene } from './HouseScene'
-export type { CameraShot, HouseHandle, HouseSceneProps, LookName, LookOverrides, QualitySetting, QualityTier } from './types'
+export type { CameraShot, Conditions, HouseHandle, HouseSceneProps, LookName, LookOverrides, QualitySetting, QualityTier, SceneMode, Weather, WeatherType } from './types'
+export { PLACE, dateAtLocalHours, localHours, sunPosition, weatherFromOpenMeteo } from './config/environment'
+export { fetchLiveWeather, useLiveConditions } from './live'
 export { houseConfig } from './config/houseConfig'
 export { looks, palette, resolveLook } from './config/looks'

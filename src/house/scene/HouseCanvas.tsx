@@ -1,19 +1,26 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { NeutralToneMapping, PCFShadowMap } from 'three'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { OrthographicCamera } from '@react-three/drei'
 import { resolveLook } from '../config/looks'
-import type { CameraShot, HouseSceneProps, QualityTier } from '../types'
+import type { CameraShot, Conditions, HouseSceneProps, QualityTier, SceneMode } from '../types'
 import { CameraRig, type RigApi } from './CameraRig'
 import { House } from './House'
 import { LOWER, TIERS, detectTier } from './quality'
 import { FOV } from './shots'
-import { Studio } from './Studio'
 import { PostFX } from './PostFX'
+import { createWoodUniforms } from './woodMaterial'
+import { EnvController } from './env/controller'
+import { Stage } from './env/Stage'
+import { Clouds } from './env/Clouds'
+import { Precipitation } from './env/Precipitation'
+import { Diorama } from './env/Diorama'
 
-export interface HouseCanvasProps extends Omit<HouseSceneProps, 'className' | 'posterSrc' | 'ariaLabel'> {
+export interface HouseCanvasProps extends Omit<HouseSceneProps, 'className' | 'posterSrc' | 'ariaLabel' | 'time' | 'weather' | 'live' | 'onConditions'> {
+  /** Moment and weather to show (resolved by the shell: live, cached or manual). */
+  conditions: Conditions
   rigRef: { current: RigApi | null }
   invalidateRef: { current: (() => void) | null }
   /** Called when the GPU context is lost (true) or restored (false), so the shell can show the poster. */
@@ -24,6 +31,8 @@ export interface HouseCanvasProps extends Omit<HouseSceneProps, 'className' | 'p
 export default function HouseCanvas({
   look = 'plans',
   overrides,
+  mode = 'studio',
+  conditions,
   quality = 'auto',
   roofOpen = false,
   initialShot = 'three-quarter',
@@ -48,6 +57,8 @@ export default function HouseCanvas({
 
   const [elevation, setElevation] = useState<Elevation | null>(null)
   const resolved = useMemo(() => resolveLook(look, overrides), [look, overrides])
+  // One environment controller per canvas; its uniforms are shared by every wood material.
+  const env = useMemo(() => new EnvController(createWoodUniforms()), [])
 
   useEffect(() => setContainer(wrap.current), [])
 
@@ -62,10 +73,14 @@ export default function HouseCanvas({
         gl={{ antialias: false, powerPreference: 'high-performance', toneMapping: NeutralToneMapping, toneMappingExposure: resolved.exposure }}
         aria-hidden
       >
-        <Studio background={resolved.background} tier={settings} />
-        <House look={resolved} roofOpen={roofOpen} reducedMotion={reducedMotion} detail={settings.woodDetail} />
+        <EnvDriver env={env} conditions={conditions} background={resolved.background} mode={mode} reducedMotion={reducedMotion} ambientFps={settings.ambientFps} />
+        <Stage env={env} tier={settings} detail={settings.woodDetail} mode={mode} />
+        <House look={resolved} roofOpen={roofOpen} reducedMotion={reducedMotion} detail={settings.woodDetail} uniforms={env.uniforms} env={env} />
+        {mode === 'diorama' && <Diorama env={env} detail={settings.woodDetail} budget={settings.diorama} />}
+        <Clouds env={env} mode={mode} />
+        <Precipitation env={env} mode={mode} budget={settings.precip} />
         {/* Elevations (debug) compare flat renders with the plans: no post there. */}
-        {!elevation && <PostFX tier={settings} post={resolved.post} />}
+        {!elevation && <PostFX tier={settings} post={resolved.post} env={env} />}
         <CameraRig
           initialShot={initialShot}
           autoRotate={autoRotate}
@@ -73,6 +88,7 @@ export default function HouseCanvas({
           enabled={!elevation}
           container={container}
           apiRef={rigRef}
+          mode={mode}
         />
         {elevation && <ElevationCamera {...elevation} />}
         <Runtime
@@ -84,10 +100,50 @@ export default function HouseCanvas({
           debug={debug}
           setElevation={setElevation}
           rigRef={rigRef}
+          env={env}
+          ambientFps={settings.ambientFps}
         />
       </Canvas>
     </div>
   )
+}
+
+/* ---------- Environment: targets, blends, ambient frame loop ---------- */
+
+interface EnvDriverProps {
+  env: EnvController
+  conditions: Conditions
+  background: string
+  mode: SceneMode
+  reducedMotion: boolean
+  ambientFps: number
+}
+
+/**
+ * Feeds the controller and advances it first in every frame. Transitions render at full rate;
+ * ambient motion (clouds, rain, grass) ticks at the tier's capped rate to save battery, and
+ * nothing renders when nothing moves (clear studio, no interaction).
+ */
+function EnvDriver({ env, conditions, background, mode, reducedMotion, ambientFps }: EnvDriverProps) {
+  const invalidate = useThree((s) => s.invalidate)
+
+  useLayoutEffect(() => {
+    env.set(conditions, background, mode, reducedMotion)
+    invalidate()
+  }, [env, conditions, background, mode, reducedMotion, invalidate])
+
+  useFrame((state, dt) => {
+    if (env.update(dt)) state.invalidate()
+  })
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      if (env.animated && (!env.reducedMotion || env.ch.rain > 0.01 || env.ch.snow > 0.01)) invalidate()
+    }, 1000 / ambientFps)
+    return () => clearInterval(id)
+  }, [env, ambientFps, invalidate])
+
+  return null
 }
 
 /* ---------- Runtime: first frame, context loss, fps guard, debug hooks ---------- */
@@ -101,9 +157,11 @@ interface RuntimeProps {
   debug: boolean
   setElevation: (e: Elevation | null) => void
   rigRef: { current: RigApi | null }
+  env: EnvController
+  ambientFps: number
 }
 
-function Runtime({ visible, onReady, onContextLost, invalidateRef, onSlow, debug, setElevation, rigRef }: RuntimeProps) {
+function Runtime({ visible, onReady, onContextLost, invalidateRef, onSlow, debug, setElevation, rigRef, env, ambientFps }: RuntimeProps) {
   const gl = useThree((s) => s.gl)
   const scene = useThree((s) => s.scene)
   const invalidate = useThree((s) => s.invalidate)
@@ -158,7 +216,9 @@ function Runtime({ visible, onReady, onContextLost, invalidateRef, onSlow, debug
       const avg = 1000 / (f.sum / f.n)
       f.sum = 0
       f.n = 0
-      if (avg < 45) onSlow()
+      // Ambient motion is capped on purpose: then only flag a device that can't keep up with it.
+      const floor = env.animated ? Math.min(45, ambientFps * 0.75) : 45
+      if (avg < floor) onSlow()
     }
   })
 
@@ -174,11 +234,12 @@ function Runtime({ visible, onReady, onContextLost, invalidateRef, onSlow, debug
       },
       setElevation,
       setShot: (s: CameraShot, ms?: number) => rigRef.current?.setShot(s, ms),
+      env,
     }
     return () => {
       delete w.__house
     }
-  }, [debug, gl, scene, invalidate, setElevation, rigRef])
+  }, [debug, gl, scene, invalidate, setElevation, rigRef, env])
 
   return null
 }

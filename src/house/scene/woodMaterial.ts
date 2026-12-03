@@ -21,6 +21,10 @@ export type WoodUniforms = {
   uVariation: IUniform<number>
   uBump: IUniform<number>
   uPly: IUniform<number>
+  /** Snow cap on upward faces (0–1), driven by the weather. */
+  uSnow: IUniform<number>
+  /** Rain wetness (0–1): darker, glossier upward faces. */
+  uWet: IUniform<number>
 }
 
 export function createWoodUniforms(): WoodUniforms {
@@ -33,6 +37,8 @@ export function createWoodUniforms(): WoodUniforms {
     uVariation: { value: 0.3 },
     uBump: { value: 0.25 },
     uPly: { value: 1.6 },
+    uSnow: { value: 0 },
+    uWet: { value: 0 },
   }
 }
 
@@ -83,6 +89,7 @@ varying vec3 vWoodNormal;
 varying vec3 vGrainDir;
 varying vec4 vPly;
 varying float vSeed;
+varying vec3 vWorldN;
 float woodHash13(vec3 p) {
   p = fract(p * 0.1031);
   p += dot(p, p.zyx + 31.32);
@@ -95,6 +102,7 @@ const VERT_MAIN = /* glsl */ `
   vWoodNormal = objectNormal;
   vGrainDir = aWood.xyz;
   vPly = aPly;
+  vWorldN = normalize(mat3(modelMatrix) * objectNormal);
   // Seed from the attribute, or from where the mesh sits (shared geometries such as windows).
   vSeed = aWood.w > 0.0 ? aWood.w : woodHash13(modelMatrix[3].xyz + 0.37);
 `
@@ -109,6 +117,9 @@ uniform float uVariation;
 uniform float uBump;
 uniform float uPly;
 uniform float uFinish;
+uniform float uSnow;
+uniform float uWet;
+varying vec3 vWorldN;
 varying vec3 vWoodPos;
 varying vec3 vWoodNormal;
 varying vec3 vGrainDir;
@@ -199,6 +210,19 @@ const FRAG_COLOR = /* glsl */ `
       c *= tone * mix(1.0, plyShade, 0.35);
       woodH = brush * 0.6 * uBrush - late * 0.4 * uPaintGrain * 4.0 - ply * 0.3;
       woodRough = brush * 0.08 * uBrush;
+    }
+    // Weather on upward faces: rain wetness, then a snow cap with a soft, uneven edge.
+    float up = normalize(vWorldN).y;
+    float wetUp = uWet * clamp(0.35 + 0.65 * up, 0.0, 1.0);
+    c *= 1.0 - 0.2 * wetUp;
+    woodRough -= 0.3 * wetUp;
+    if (uSnow > 0.001) {
+      // Broad, smooth patches; steep faces (pyramid, walls) stay bare.
+      float sn = wNoise(vWoodPos * 0.022) * 0.75 + wNoise(vWoodPos * 0.09) * 0.25;
+      float cover = smoothstep(0.5, 0.56, up + (sn - 0.5) * 0.3 - (1.0 - uSnow) * 1.3);
+      c = mix(c, vec3(0.9, 0.93, 0.97), cover);
+      woodRough = mix(woodRough, 0.25, cover);
+      woodH = mix(woodH, (sn - 0.5) * 2.0, cover);
     }
     diffuseColor.rgb = c;
     #if WOOD_DETAIL == 0

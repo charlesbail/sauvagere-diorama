@@ -2,7 +2,21 @@
 
 import { useEffect, useRef, useState } from 'react'
 import dynamic from 'next/dynamic'
-import { HouseScene, type CameraShot, type HouseHandle, type LookName, type LookOverrides, type QualitySetting, type QualityTier } from '@/src/house'
+import {
+  HouseScene,
+  dateAtLocalHours,
+  localHours,
+  sunPosition,
+  type CameraShot,
+  type Conditions,
+  type HouseHandle,
+  type LookName,
+  type LookOverrides,
+  type QualitySetting,
+  type QualityTier,
+  type SceneMode,
+  type WeatherType,
+} from '@/src/house'
 
 // Debug GUI (leva) — fetched only with ?debug, never part of the house module.
 const TuningPanel = dynamic(() => import('./TuningPanel'), { ssr: false })
@@ -26,6 +40,39 @@ export function Demo() {
   const [autoRotate, setAutoRotate] = useState(false)
   const [mounted, setMounted] = useState(true)
   const [overrides, setOverrides] = useState<LookOverrides | undefined>()
+  const [mode, setMode] = useState<SceneMode>('studio')
+  const [env, setEnv] = useState<EnvState>(DEFAULT_ENV)
+  const [conditions, setConditions] = useState<Conditions | null>(null)
+  const [playing, setPlaying] = useState(false)
+
+  // Play the 24 h cycle in ~48 s (state updates capped at 30/s).
+  useEffect(() => {
+    if (!playing) return
+    let last = performance.now()
+    const id = setInterval(() => {
+      const now = performance.now()
+      const dt = (now - last) / 1000
+      last = now
+      setEnv((e) => ({ ...e, manualTime: true, time: (e.time + dt * 0.5) % 24 }))
+    }, 33)
+    return () => clearInterval(id)
+  }, [playing])
+
+  // Screenshot / test hook (debug only).
+  useEffect(() => {
+    if (!debug) return
+    const w = window as unknown as { __demo?: unknown }
+    w.__demo = {
+      setEnv: (e: Partial<EnvState>) => setEnv((s) => ({ ...s, ...e })),
+      setMode,
+      setLook,
+      setRoofOpen,
+      sun: (h: number) => sunPosition(dateAtLocalHours(h)),
+    }
+    return () => {
+      delete w.__demo
+    }
+  }, [debug])
 
   useEffect(() => setDebug(new URLSearchParams(window.location.search).has('debug')), [])
 
@@ -50,6 +97,10 @@ export function Demo() {
           look={look}
           overrides={overrides}
           roofOpen={roofOpen}
+          mode={mode}
+          time={env.manualTime ? env.time : undefined}
+          weather={env.manualWeather ? { type: env.type, intensity: env.intensity, wind: env.wind } : undefined}
+          onConditions={setConditions}
           quality={quality}
           autoRotate={autoRotate}
           onQualityChange={setTier}
@@ -71,6 +122,69 @@ export function Demo() {
           {roofOpen ? 'Close roof' : 'Lift roof'}
         </button>
       </div>
+
+      <section className="grid gap-3 rounded-2xl bg-white/70 p-4 text-sm shadow-sm" aria-label="Time and weather">
+        <div className="flex items-baseline justify-between gap-3">
+          <h2 className="font-semibold">Time & weather</h2>
+          {conditions && (
+            <span className="text-xs opacity-60">
+              {formatHours(localHours(conditions.date))} in Vaugneray · {conditions.weather.type} {Math.round(conditions.weather.intensity * 100)}% · {conditions.source}
+            </span>
+          )}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {(['studio', 'diorama'] as const).map((m) => (
+            <button key={m} className="btn" aria-pressed={mode === m} onClick={() => setMode(m)}>
+              {m === 'studio' ? 'Studio' : 'Diorama'}
+            </button>
+          ))}
+        </div>
+        <label className="flex items-center gap-3">
+          <input type="checkbox" checked={env.manualTime} onChange={(e) => setEnv({ ...env, manualTime: e.target.checked })} />
+          <span className="w-14">Time</span>
+          <input
+            type="range"
+            min={0}
+            max={24}
+            step={0.25}
+            value={env.manualTime ? env.time : conditions ? localHours(conditions.date) : 12}
+            onChange={(e) => setEnv({ ...env, manualTime: true, time: Number(e.target.value) })}
+            className="flex-1"
+            aria-label="Time of day"
+          />
+          <span className="w-12 tabular-nums">{env.manualTime ? formatHours(env.time) : 'live'}</span>
+          <button className="btn" aria-pressed={playing} onClick={() => setPlaying((p) => !p)}>
+            {playing ? 'Pause' : 'Play'}
+          </button>
+        </label>
+        <label className="flex items-center gap-3">
+          <input type="checkbox" checked={env.manualWeather} onChange={(e) => setEnv({ ...env, manualWeather: e.target.checked })} />
+          <span className="w-14">Weather</span>
+          <select
+            value={env.type}
+            onChange={(e) => setEnv({ ...env, manualWeather: true, type: e.target.value as WeatherType })}
+            className="field flex-1"
+            aria-label="Weather type"
+          >
+            {WEATHER.map((w) => (
+              <option key={w} value={w}>
+                {w}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex items-center gap-3">
+          <span className="w-20">Intensity</span>
+          <input type="range" min={0} max={1} step={0.05} value={env.intensity} onChange={(e) => setEnv({ ...env, manualWeather: true, intensity: Number(e.target.value) })} className="flex-1" />
+          <span className="w-10 tabular-nums">{Math.round(env.intensity * 100)}%</span>
+        </label>
+        <label className="flex items-center gap-3">
+          <span className="w-20">Wind</span>
+          <input type="range" min={0} max={15} step={0.5} value={env.wind} onChange={(e) => setEnv({ ...env, manualWeather: true, wind: Number(e.target.value) })} className="flex-1" />
+          <span className="w-10 tabular-nums">{env.wind} m/s</span>
+        </label>
+        <p className="text-xs opacity-60">Unticked = live: the clock and Open-Meteo weather in Vaugneray.</p>
+      </section>
 
       {debug && <TuningPanel key={look} look={look} onChange={setOverrides} />}
       {debug && (
@@ -121,6 +235,22 @@ export function Demo() {
       `}</style>
     </main>
   )
+}
+
+interface EnvState {
+  manualTime: boolean
+  time: number
+  manualWeather: boolean
+  type: WeatherType
+  intensity: number
+  wind: number
+}
+const DEFAULT_ENV: EnvState = { manualTime: false, time: 15, manualWeather: false, type: 'clear', intensity: 0.6, wind: 3 }
+const WEATHER: WeatherType[] = ['clear', 'cloudy', 'rain', 'snow', 'fog', 'storm']
+
+function formatHours(h: number) {
+  const m = Math.round(h * 60) % (24 * 60)
+  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
 }
 
 /** Rendered frames per second (0 when idle: the scene renders on demand). */

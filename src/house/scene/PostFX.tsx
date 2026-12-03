@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from 'react'
 import { HalfFloatType, Uniform, Vector3 } from 'three'
+import type { Object3D } from 'three'
 import { useFrame, useThree } from '@react-three/fiber'
 import {
   BloomEffect,
@@ -21,6 +22,7 @@ import {
 import type { PostParams } from '../config/looks'
 import type { TierSettings } from './quality'
 import { TARGET } from './shots'
+import type { EnvController } from './env/controller'
 
 /*
  * PRD §5.3, built on `postprocessing` directly (the @react-three/postprocessing wrapper pulls in
@@ -31,7 +33,10 @@ import { TARGET } from './shots'
  */
 const TILT_FEATHER = 0.4
 
-export function PostFX({ tier, post }: { tier: TierSettings; post: PostParams }) {
+/** Objects left out of the normal pre-pass (SSAO input), e.g. shader-driven particles. */
+export const NO_NORMALS = new Set<Object3D>()
+
+export function PostFX({ tier, post, env }: { tier: TierSettings; post: PostParams; env: EnvController }) {
   const gl = useThree((s) => s.gl)
   const scene = useThree((s) => s.scene)
   const camera = useThree((s) => s.camera)
@@ -47,6 +52,13 @@ export function PostFX({ tier, post }: { tier: TierSettings; post: PostParams })
     let ssao: SSAOEffect | null = null
     if (tier.ao) {
       const normalPass = new NormalPass(scene, camera)
+      // Particles use custom vertex shaders the normal override material can't run: hide them.
+      const render = normalPass.render.bind(normalPass)
+      normalPass.render = (...args: Parameters<NormalPass['render']>) => {
+        NO_NORMALS.forEach((o) => (o.visible = false))
+        render(...args)
+        NO_NORMALS.forEach((o) => (o.visible = true))
+      }
       composer.addPass(normalPass)
       ssao = new SSAOEffect(camera, normalPass.texture, {
         samples: tier.ao === 'half' ? 9 : 16,
@@ -91,28 +103,29 @@ export function PostFX({ tier, post }: { tier: TierSettings; post: PostParams })
 
   // Look values → effects (no rebuild).
   useEffect(() => {
-    const { ssao, bloom, tilt, bokeh, grade } = chain
+    const { ssao, bloom, tilt, bokeh } = chain
     if (ssao) {
       ssao.intensity = post.ao.intensity * 10
       ssao.ssaoMaterial.worldProximityThreshold = post.ao.radius
       ssao.ssaoMaterial.worldProximityFalloff = post.ao.radius * post.ao.falloff * 0.5
     }
-    if (bloom) {
-      bloom.intensity = post.bloom.intensity
-      bloom.luminanceMaterial.threshold = post.bloom.threshold
-    }
+    if (bloom) bloom.luminanceMaterial.threshold = post.bloom.threshold
     // Mask is in NDC (-1..1 vertically); focusArea is the half-height incl. feather.
     if (tilt) tilt.focusArea = post.dof.band + TILT_FEATHER
     if (bokeh) {
       bokeh.cocMaterial.worldFocusRange = post.dof.focusRange
       bokeh.bokehScale = post.dof.bokehScale
     }
-    grade.set(post)
     invalidate()
   }, [chain, post, invalidate])
 
-  // Priority 1: the composer takes over rendering from R3F.
-  useFrame((_, dt) => chain.composer.render(dt), 1)
+  // Priority 1: the composer takes over rendering from R3F. Time of day and weather shift
+  // the look's grade, and the night windows bloom a little more.
+  useFrame((_, dt) => {
+    chain.grade.set(post, env.grade)
+    if (chain.bloom) chain.bloom.intensity = post.bloom.intensity + env.night * 0.6
+    chain.composer.render(dt)
+  }, 1)
   return null
 }
 
@@ -167,13 +180,14 @@ class PaperGradeEffect extends Effect {
   constructor() {
     super('PaperGradeEffect', GRADE_FRAG, { uniforms: new Map<string, Uniform>(GRADE_UNIFORMS.map((k) => [k, new Uniform(0)])) })
   }
-  set(p: PostParams) {
+  /** Look values plus environment offsets (time of day, weather). */
+  set(p: PostParams, o: { temperature: number; saturation: number; contrast: number; brightness: number }) {
     const u = (k: (typeof GRADE_UNIFORMS)[number], v: number) => (this.uniforms.get(k)!.value = v)
-    u('uTemperature', p.grade.temperature)
+    u('uTemperature', p.grade.temperature + o.temperature)
     u('uTint', p.grade.tint)
-    u('uSaturation', p.grade.saturation)
-    u('uContrast', p.grade.contrast)
-    u('uBrightness', p.grade.brightness)
+    u('uSaturation', p.grade.saturation + o.saturation)
+    u('uContrast', p.grade.contrast + o.contrast)
+    u('uBrightness', p.grade.brightness + o.brightness)
     u('uVignette', p.grade.vignette)
     u('uGrain', p.grain.amount)
     u('uGrainSize', p.grain.size)

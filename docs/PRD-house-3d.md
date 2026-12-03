@@ -46,6 +46,7 @@ Reference material lives in `docs/references/` (see §11). **Read the plans PDF 
 | **Print and stamp textures**: risograph grain, block-print silhouettes, paper | stamps, linocut houses, teal illustration | A subtle **paper grain** overlay in post. The paper ticket and 2D UI use this print language. |
 | **Tiny Glade** (game screenshots) | the 3 screenshots | Soft ambient occlusion, warm light, **tilt-shift depth of field**, a cosy night look with glowing windows. |
 | **Removable roof** | madlab, plans p.5 | Roof is a separate object that can lift off (maintenance view, debug). |
+| **Small-scale scenery** (added at M3): low-poly island, bell-jar dioramas, toon lighthouse, Tolan app | `art-direction/*` | Simple colours and mood, a few simple props, a small world around the house. Props are low-poly painted-wood miniatures (cone and lollipop trees, rocks, stepping stones, flowers, short grass tufts) on a plywood island; no realism. |
 
 ### 3.2 Look presets (switchable in the debug GUI)
 1. **`plans`** (DEFAULT, the real finish): **the cream walls are bare, unpainted wood** (light plywood or ash, visible grain, clear matte varnish). **Everything else is the same wood, painted** matte in the PDF colours: roof, tower, pyramid, chimneys, base plate and every opening. Where paint is thin, wood grain should show through faintly. The `cream` hex is the target average tone of the bare wood.
@@ -245,6 +246,7 @@ After each milestone, take screenshots (front, back ¾, night, rain) and compare
 - `docs/references/plans/MTM_CharlesMaison.pdf`: designer's plans (front, sides, back, dimensions, removable roof).
 - `docs/references/pinterest/*.jpg`: moodboard (wood, painted roofs, studio photography, stamps, prints, illustration).
 - `docs/references/tiny-glade/*.png`: render mood (AO, tilt-shift, night).
+- `docs/references/art-direction/*`: scenery and mood (added at M3): low-poly island, bell-jar dioramas, toon lighthouse island, Tolan app screenshot.
 
 ## 12. Decisions made
 - Finish: the cream walls are bare wood; every other part is the same wood, painted.
