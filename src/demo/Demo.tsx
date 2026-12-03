@@ -172,6 +172,9 @@ export function Demo() {
             {s.label}
           </button>
         ))}
+        <button className="btn" aria-pressed={autoRotate} onClick={() => setAutoRotate((v) => !v)}>
+          Auto-rotate
+        </button>
         <button className="btn" aria-pressed={roofOpen} onClick={() => setRoofOpen((v) => !v)}>
           {roofOpen ? 'Close roof' : 'Lift roof'}
         </button>
