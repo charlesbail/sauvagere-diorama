@@ -7,6 +7,6 @@
  *   house.current?.setCameraShot('back-three-quarter')
  */
 export { HouseScene } from './HouseScene'
-export type { CameraShot, HouseHandle, HouseSceneProps, LookName, QualitySetting, QualityTier } from './types'
+export type { CameraShot, HouseHandle, HouseSceneProps, LookName, LookOverrides, QualitySetting, QualityTier } from './types'
 export { houseConfig } from './config/houseConfig'
-export { looks, palette } from './config/looks'
+export { looks, palette, resolveLook } from './config/looks'

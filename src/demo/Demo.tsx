@@ -1,7 +1,11 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { HouseScene, type CameraShot, type HouseHandle, type LookName, type QualitySetting, type QualityTier } from '@/src/house'
+import dynamic from 'next/dynamic'
+import { HouseScene, type CameraShot, type HouseHandle, type LookName, type LookOverrides, type QualitySetting, type QualityTier } from '@/src/house'
+
+// Debug GUI (leva) — fetched only with ?debug, never part of the house module.
+const TuningPanel = dynamic(() => import('./TuningPanel'), { ssr: false })
 
 const SHOTS: { id: CameraShot; label: string }[] = [
   { id: 'front', label: 'Front' },
@@ -21,6 +25,7 @@ export function Demo() {
   const [tier, setTier] = useState<QualityTier | null>(null)
   const [autoRotate, setAutoRotate] = useState(false)
   const [mounted, setMounted] = useState(true)
+  const [overrides, setOverrides] = useState<LookOverrides | undefined>()
 
   useEffect(() => setDebug(new URLSearchParams(window.location.search).has('debug')), [])
 
@@ -43,6 +48,7 @@ export function Demo() {
         <HouseScene
           ref={house}
           look={look}
+          overrides={overrides}
           roofOpen={roofOpen}
           quality={quality}
           autoRotate={autoRotate}
@@ -66,6 +72,7 @@ export function Demo() {
         </button>
       </div>
 
+      {debug && <TuningPanel key={look} look={look} onChange={setOverrides} />}
       {debug && (
         <section className="grid gap-3 rounded-2xl bg-white/70 p-4 text-sm shadow-sm" aria-label="Debug controls">
           <h2 className="font-semibold">Debug</h2>

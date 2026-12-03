@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react'
-import { Color, Fog, Object3D } from 'three'
+import { Color, Fog, Object3D, PMREMGenerator } from 'three'
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import type { DirectionalLight } from 'three'
 import { useThree } from '@react-three/fiber'
 import { ContactShadows } from '@react-three/drei'
@@ -17,6 +18,7 @@ const FLOOR_Y = -L.base.thickness
  */
 export function Studio({ background, tier }: { background: string; tier: TierSettings }) {
   const scene = useThree((s) => s.scene)
+  const gl = useThree((s) => s.gl)
   const invalidate = useThree((s) => s.invalidate)
   const sun = useRef<DirectionalLight>(null)
   const target = useMemo(() => {
@@ -36,6 +38,23 @@ export function Studio({ background, tier }: { background: string; tier: TierSet
     }
   }, [background, scene, invalidate])
 
+  // Soft studio environment (procedural room, no files): gentle fill + highlights on bevels.
+  useEffect(() => {
+    if (!tier.envLight) return
+    const pmrem = new PMREMGenerator(gl)
+    const room = new RoomEnvironment()
+    const env = pmrem.fromScene(room, 0.04).texture
+    scene.environment = env
+    scene.environmentIntensity = 0.3
+    room.dispose()
+    pmrem.dispose()
+    invalidate()
+    return () => {
+      scene.environment = null
+      env.dispose()
+    }
+  }, [tier.envLight, gl, scene, invalidate])
+
   // Shadow map size follows the quality tier.
   useEffect(() => {
     const l = sun.current
@@ -49,7 +68,7 @@ export function Studio({ background, tier }: { background: string; tier: TierSet
   const r = 230 // tight shadow frustum around the model (mm)
   return (
     <>
-      <hemisphereLight args={['#fffaf2', '#c9bdaf', 2.0]} />
+      <hemisphereLight args={['#fffaf2', '#c9bdaf', tier.envLight ? 1.2 : 2.0]} />
       <primitive object={target} />
       <directionalLight
         ref={sun}

@@ -1,12 +1,14 @@
-import type { LookName } from './config/looks'
+import type { LookName, LookOverrides } from './config/looks'
 
-export type { LookName }
+export type { LookName, LookOverrides }
 export type QualitySetting = 'auto' | QualityTier
 export type QualityTier = 'low' | 'medium' | 'high'
 export type CameraShot = 'front' | 'back' | 'three-quarter' | 'back-three-quarter' | 'top'
 
 export interface HouseSceneProps {
   look?: LookName
+  /** Tuning on top of the look (debug GUI, saved presets): any colour, material or post value. */
+  overrides?: LookOverrides
   quality?: QualitySetting
   /** Lift the removable roof (maintenance view). */
   roofOpen?: boolean

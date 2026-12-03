@@ -1,70 +1,114 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
-import type { ComponentProps } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 import { MathUtils } from 'three'
-import type { Group } from 'three'
+import type { BufferGeometry, Group } from 'three'
 import { useFrame } from '@react-three/fiber'
 import { houseConfig, type FacadeId, type Opening } from '../config/houseConfig'
 import { computeLayout } from '../config/layout'
 import type { Look } from '../config/looks'
-import { PieceGeometries, hipRoofGeometry, pyramidGeometry } from './geometry'
+import { PieceGeometries, hipRoofGeometry, panel, pyramidGeometry } from './geometry'
 import { useHouseMaterials, type HouseMaterials } from './materials'
 
 const cfg = houseConfig
 const L = computeLayout(cfg)
+const BODY_CX = (L.body.x0 + L.body.x1) / 2
 
 /** Mesh that casts and receives shadows. */
 function M(props: ComponentProps<'mesh'>) {
   return <mesh castShadow receiveShadow {...props} />
 }
 
+/**
+ * Every static geometry of the house, baked where it sits so meshes stay at their group's origin
+ * and wood grain runs continuously across pieces of the same panel.
+ */
+function buildGeometries() {
+  const { body, tower, base } = L
+  const W = body.x1 - body.x0
+  const D = body.z1 - body.z0
+  const H = body.height
+  const t = body.wall
+  const s = cfg.slot
+  const Y: [number, number, number] = [0, 1, 0]
+  const X: [number, number, number] = [1, 0, 0]
+
+  const geos = {
+    base: panel([base.width, base.thickness, base.depth], [0, -base.thickness / 2, 0], { grain: X, seed: 0.17, plyAxis: 1, bevel: 1.2 }),
+    front: panel([W, H, t], [BODY_CX, H / 2, body.z1 - t / 2], { grain: Y, seed: 0.29, plyAxis: 2 }),
+    left: panel([t, H, D - 2 * t], [body.x0 + t / 2, H / 2, 0], { grain: Y, seed: 0.41, plyAxis: 0 }),
+    right: panel([t, H, D - 2 * t], [body.x1 - t / 2, H / 2, 0], { grain: Y, seed: 0.53, plyAxis: 0 }),
+    // Back panel in the back facade's own frame (z = 0 outside, z = -t inside), cut around the slot.
+    back: (
+      [
+        [0, s.x0, 0, H],
+        [s.x1, W, 0, H],
+        [s.x0, s.x1, 0, s.y0],
+        [s.x0, s.x1, s.y1, H],
+      ] as const
+    ).map(([u0, u1, v0, v1]) =>
+      panel([u1 - u0, v1 - v0, t], [(u0 + u1) / 2, (v0 + v1) / 2, -t / 2], { grain: Y, seed: 0.67, plyAxis: 2, bevel: 0.5 }),
+    ),
+    tower: panel([tower.x1 - tower.x0, tower.height, tower.z1 - tower.z0], [(tower.x0 + tower.x1) / 2, tower.height / 2, (tower.z0 + tower.z1) / 2], {
+      grain: Y,
+      seed: 0.71,
+    }),
+    pyramid: pyramidGeometry(tower.x1 - tower.x0, tower.z1 - tower.z0, tower.pyramidHeight, 1),
+    // Roof parts in the roof group's frame (x centred on the body, y = 0 at the eaves).
+    roof: hipRoofGeometry(body.x0 - BODY_CX, body.x1 - BODY_CX, body.z0, body.z1, cfg.roof.height, cfg.roof.ridge, 1),
+    plug: panel([W - 2 * t, cfg.roof.plugThickness, D - 2 * t], [0, -cfg.roof.plugThickness / 2, 0], { grain: X, seed: 0.79, plyAxis: 1, bevel: 0.5 }),
+    chimneys: cfg.chimneys.map((c, i) => {
+      const h = c.top - H
+      return panel([c.x1 - c.x0, h, c.size], [body.x0 + (c.x0 + c.x1) / 2 - BODY_CX, h / 2, 0], { grain: Y, seed: 0.88 + i * 0.05 })
+    }),
+  }
+  const all = (): BufferGeometry[] => [geos.base, geos.front, geos.left, geos.right, ...geos.back, geos.tower, geos.pyramid, geos.roof, geos.plug, ...geos.chimneys]
+  return { ...geos, dispose: () => all().forEach((g) => g.dispose()) }
+}
+
 interface HouseProps {
   look: Look
   roofOpen: boolean
   reducedMotion: boolean
+  /** 0 = low tier: simpler wood shader. */
+  detail: 0 | 1
 }
 
-export function House({ look, roofOpen, reducedMotion }: HouseProps) {
-  const mats = useHouseMaterials(look)
+export function House({ look, roofOpen, reducedMotion, detail }: HouseProps) {
+  const mats = useHouseMaterials(look, detail)
   const pieces = useMemo(() => new PieceGeometries(cfg.openingDepth, cfg.openingBevel), [])
-  const roofGeo = useMemo(() => {
-    const { x0, x1, z0, z1 } = L.body
-    const cx = (x0 + x1) / 2
-    // Built around the body centre so the lift tilt pivots there.
-    return hipRoofGeometry(x0 - cx, x1 - cx, z0, z1, cfg.roof.height, cfg.roof.ridge)
-  }, [])
-  const pyramidGeo = useMemo(() => pyramidGeometry(cfg.tower.width, cfg.tower.depth, cfg.tower.pyramidHeight), [])
+  const geo = useMemo(() => buildGeometries(), [])
 
   useEffect(
     () => () => {
       pieces.dispose()
-      roofGeo.dispose()
-      pyramidGeo.dispose()
+      geo.dispose()
     },
-    [pieces, roofGeo, pyramidGeo],
+    [pieces, geo],
   )
 
-  const { body, tower, base } = L
-  const bodyCx = (body.x0 + body.x1) / 2
+  const { body, tower } = L
+  const back = L.facades.back
 
   return (
     <group name="house">
-      {/* Base plate */}
-      <M position={[0, -base.thickness / 2, 0]} material={mats.slot.base}>
-        <boxGeometry args={[base.width, base.thickness, base.depth]} />
-      </M>
+      <M geometry={geo.base} material={mats.slot.base} />
 
-      <Walls mats={mats} />
+      <group name="walls">
+        <M geometry={geo.front} material={mats.slot.walls} />
+        <M geometry={geo.left} material={mats.slot.walls} />
+        <M geometry={geo.right} material={mats.slot.walls} />
+        <group position={back.origin} rotation={[0, back.rotY, 0]}>
+          {geo.back.map((g, i) => (
+            <M key={i} geometry={g} material={mats.slot.walls} />
+          ))}
+          <SlotLining mats={mats} />
+        </group>
+      </group>
+
       <Interior mats={mats} />
 
-      {/* Tower + pyramid */}
-      <M position={[(tower.x0 + tower.x1) / 2, tower.height / 2, (tower.z0 + tower.z1) / 2]} material={mats.slot.tower}>
-        <boxGeometry args={[tower.x1 - tower.x0, tower.height, tower.z1 - tower.z0]} />
-      </M>
-      <M
-        geometry={pyramidGeo}
-        material={mats.slot.pyramid}
-        position={[(tower.x0 + tower.x1) / 2, tower.height, (tower.z0 + tower.z1) / 2]}
-      />
+      <M geometry={geo.tower} material={mats.slot.tower} />
+      <M geometry={geo.pyramid} material={mats.slot.pyramid} position={[(tower.x0 + tower.x1) / 2, tower.height, (tower.z0 + tower.z1) / 2]} />
 
       {/* Applied windows and doors */}
       {(Object.keys(cfg.openings) as FacadeId[]).map((id) => {
@@ -78,7 +122,13 @@ export function House({ look, roofOpen, reducedMotion }: HouseProps) {
         )
       })}
 
-      <Roof bodyCx={bodyCx} geometry={roofGeo} mats={mats} open={roofOpen} instant={reducedMotion} />
+      <Roof open={roofOpen} instant={reducedMotion} height={body.height}>
+        <M geometry={geo.roof} material={[mats.slot.roof, mats.slot.roofUnder]} />
+        <M geometry={geo.plug} material={mats.slot.roofUnder} />
+        {geo.chimneys.map((g, i) => (
+          <M key={i} geometry={g} material={mats.paint[cfg.chimneys[i].paint]} />
+        ))}
+      </Roof>
     </group>
   )
 }
@@ -95,60 +145,30 @@ function Piece({ o, pieces, mats }: { o: Opening; pieces: PieceGeometries; mats:
   )
 }
 
-/** Hollow body: front/back panels run full width, side panels sit between them (plans p.6). */
-function Walls({ mats }: { mats: HouseMaterials }) {
-  const { body } = L
-  const W = body.x1 - body.x0
-  const D = body.z1 - body.z0
-  const H = body.height
-  const t = body.wall
-  const cx = (body.x0 + body.x1) / 2
+/** Painted lining inside the ticket slot (back facade frame). */
+function SlotLining({ mats }: { mats: HouseMaterials }) {
   const s = cfg.slot
-  const back = L.facades.back
+  const t = L.body.wall
   const sw = s.x1 - s.x0
   const sh = s.y1 - s.y0
-  const e = 0.05 // liner offset, avoids z-fighting
-
-  // Back panel as four blocks around the ticket slot, in the back facade's local frame (z inward = negative).
-  const blocks: [number, number, number, number][] = [
-    [0, s.x0, 0, H],
-    [s.x1, W, 0, H],
-    [s.x0, s.x1, 0, s.y0],
-    [s.x0, s.x1, s.y1, H],
-  ]
-
+  const cx = (s.x0 + s.x1) / 2
+  const cy = (s.y0 + s.y1) / 2
+  const e = 0.05 // avoids z-fighting with the wall
   return (
-    <group name="walls">
-      <M position={[cx, H / 2, body.z1 - t / 2]} material={mats.slot.walls}>
-        <boxGeometry args={[W, H, t]} />
-      </M>
-      <group position={back.origin} rotation={[0, back.rotY, 0]}>
-        {blocks.map(([u0, u1, v0, v1], i) => (
-          <M key={i} position={[(u0 + u1) / 2, (v0 + v1) / 2, -t / 2]} material={mats.slot.walls}>
-            <boxGeometry args={[u1 - u0, v1 - v0, t]} />
-          </M>
-        ))}
-        {/* Painted lining of the slot */}
-        <mesh position={[(s.x0 + s.x1) / 2, s.y0 + e, -t / 2]} rotation={[-Math.PI / 2, 0, 0]} material={mats.slot.slot}>
-          <planeGeometry args={[sw, t]} />
-        </mesh>
-        <mesh position={[(s.x0 + s.x1) / 2, s.y1 - e, -t / 2]} rotation={[Math.PI / 2, 0, 0]} material={mats.slot.slot}>
-          <planeGeometry args={[sw, t]} />
-        </mesh>
-        <mesh position={[s.x0 + e, (s.y0 + s.y1) / 2, -t / 2]} rotation={[0, Math.PI / 2, 0]} material={mats.slot.slot}>
-          <planeGeometry args={[t, sh]} />
-        </mesh>
-        <mesh position={[s.x1 - e, (s.y0 + s.y1) / 2, -t / 2]} rotation={[0, -Math.PI / 2, 0]} material={mats.slot.slot}>
-          <planeGeometry args={[t, sh]} />
-        </mesh>
-      </group>
-      <M position={[body.x0 + t / 2, H / 2, 0]} material={mats.slot.walls}>
-        <boxGeometry args={[t, H, D - 2 * t]} />
-      </M>
-      <M position={[body.x1 - t / 2, H / 2, 0]} material={mats.slot.walls}>
-        <boxGeometry args={[t, H, D - 2 * t]} />
-      </M>
-    </group>
+    <>
+      <mesh position={[cx, s.y0 + e, -t / 2]} rotation={[-Math.PI / 2, 0, 0]} material={mats.slot.slot}>
+        <planeGeometry args={[sw, t]} />
+      </mesh>
+      <mesh position={[cx, s.y1 - e, -t / 2]} rotation={[Math.PI / 2, 0, 0]} material={mats.slot.slot}>
+        <planeGeometry args={[sw, t]} />
+      </mesh>
+      <mesh position={[s.x0 + e, cy, -t / 2]} rotation={[0, Math.PI / 2, 0]} material={mats.slot.slot}>
+        <planeGeometry args={[t, sh]} />
+      </mesh>
+      <mesh position={[s.x1 - e, cy, -t / 2]} rotation={[0, -Math.PI / 2, 0]} material={mats.slot.slot}>
+        <planeGeometry args={[t, sh]} />
+      </mesh>
+    </>
   )
 }
 
@@ -169,31 +189,20 @@ function Interior({ mats }: { mats: HouseMaterials }) {
   )
 }
 
-interface RoofProps {
-  bodyCx: number
-  geometry: ReturnType<typeof hipRoofGeometry>
-  mats: HouseMaterials
-  open: boolean
-  instant: boolean
-}
-
-/** Removable roof: hip roof + bare-wood plug + chimneys, lifted as one piece. */
-function Roof({ bodyCx, geometry, mats, open, instant }: RoofProps) {
+/** Removable roof: lifts (and tilts slightly, like plans p.5) as one piece. */
+function Roof({ open, instant, height, children }: { open: boolean; instant: boolean; height: number; children: ReactNode }) {
   const ref = useRef<Group>(null)
   const t = useRef(open ? 1 : 0)
-  const { body } = L
-  const H = body.height
-  const plugT = cfg.roof.plugThickness
 
   const place = (k: number) => {
     const g = ref.current
     if (!g) return
     const e = k * k * (3 - 2 * k) // smoothstep
-    g.position.y = H + cfg.roof.liftHeight * e
+    g.position.y = height + cfg.roof.liftHeight * e
     g.rotation.z = MathUtils.degToRad(cfg.roof.liftTiltDeg) * e
   }
 
-  // Initial placement only; afterwards the roof is moved in useFrame (props stay constant).
+  // Initial placement only; afterwards the roof moves in useFrame (props stay constant).
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useLayoutEffect(() => place(t.current), [])
 
@@ -206,19 +215,8 @@ function Roof({ bodyCx, geometry, mats, open, instant }: RoofProps) {
   })
 
   return (
-    <group ref={ref} name="roof" position-x={bodyCx}>
-      <M geometry={geometry} material={[mats.slot.roof, mats.slot.roofUnder]} />
-      <M position={[0, -plugT / 2, 0]} material={mats.slot.roofUnder}>
-        <boxGeometry args={[body.x1 - body.x0 - 2 * body.wall, plugT, body.z1 - body.z0 - 2 * body.wall]} />
-      </M>
-      {cfg.chimneys.map((c, i) => {
-        const h = c.top - H
-        return (
-          <M key={i} position={[body.x0 + (c.x0 + c.x1) / 2 - bodyCx, h / 2, 0]} material={mats.paint[c.paint]}>
-            <boxGeometry args={[c.x1 - c.x0, h, c.size]} />
-          </M>
-        )
-      })}
+    <group ref={ref} name="roof" position-x={BODY_CX}>
+      {children}
     </group>
   )
 }

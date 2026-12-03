@@ -4,13 +4,14 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { NeutralToneMapping, PCFShadowMap } from 'three'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { OrthographicCamera } from '@react-three/drei'
-import { looks } from '../config/looks'
+import { resolveLook } from '../config/looks'
 import type { CameraShot, HouseSceneProps, QualityTier } from '../types'
 import { CameraRig, type RigApi } from './CameraRig'
 import { House } from './House'
 import { LOWER, TIERS, detectTier } from './quality'
 import { FOV } from './shots'
 import { Studio } from './Studio'
+import { PostFX } from './PostFX'
 
 export interface HouseCanvasProps extends Omit<HouseSceneProps, 'className' | 'posterSrc' | 'ariaLabel'> {
   rigRef: { current: RigApi | null }
@@ -22,6 +23,7 @@ export interface HouseCanvasProps extends Omit<HouseSceneProps, 'className' | 'p
 /** Heavy chunk: three.js + R3F. Only ever loaded through a dynamic import. */
 export default function HouseCanvas({
   look = 'plans',
+  overrides,
   quality = 'auto',
   roofOpen = false,
   initialShot = 'three-quarter',
@@ -45,23 +47,25 @@ export default function HouseCanvas({
   useEffect(() => onQualityChange?.(tier), [tier, onQualityChange])
 
   const [elevation, setElevation] = useState<Elevation | null>(null)
+  const resolved = useMemo(() => resolveLook(look, overrides), [look, overrides])
 
   useEffect(() => setContainer(wrap.current), [])
 
   return (
     <div ref={wrap} tabIndex={0} style={{ position: 'absolute', inset: 0, outline: 'none' }}>
       <Canvas
-        // Antialias is a context-creation flag: changing it needs a fresh context.
-        key={settings.antialias ? 'aa' : 'no-aa'}
         frameloop={visible ? 'demand' : 'never'}
         dpr={[1, settings.dpr]}
         shadows={{ enabled: true, type: PCFShadowMap }}
-        camera={{ fov: FOV, near: 20, far: 12000 }}
-        gl={{ antialias: settings.antialias, powerPreference: 'high-performance', toneMapping: NeutralToneMapping, toneMappingExposure: 1.0 }}
+        camera={{ fov: FOV, near: 20, far: 8000 }}
+        // Anti-aliasing and tone mapping happen in the post chain (PostFX).
+        gl={{ antialias: false, powerPreference: 'high-performance', toneMapping: NeutralToneMapping, toneMappingExposure: resolved.exposure }}
         aria-hidden
       >
-        <Studio background={looks[look].background} tier={settings} />
-        <House look={looks[look]} roofOpen={roofOpen} reducedMotion={reducedMotion} />
+        <Studio background={resolved.background} tier={settings} />
+        <House look={resolved} roofOpen={roofOpen} reducedMotion={reducedMotion} detail={settings.woodDetail} />
+        {/* Elevations (debug) compare flat renders with the plans: no post there. */}
+        {!elevation && <PostFX tier={settings} post={resolved.post} />}
         <CameraRig
           initialShot={initialShot}
           autoRotate={autoRotate}

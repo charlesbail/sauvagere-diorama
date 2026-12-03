@@ -6,7 +6,7 @@ import sharp from 'sharp'
 import { mkdirSync, writeFileSync } from 'node:fs'
 
 const URL = process.env.URL ?? 'http://localhost:3100/?debug'
-const OUT = 'reports/m1'
+const OUT = process.env.OUT ?? 'reports/m2'
 const what = process.argv[2] ?? 'all'
 mkdirSync(OUT, { recursive: true })
 

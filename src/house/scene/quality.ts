@@ -4,15 +4,23 @@ export interface TierSettings {
   /** Max device pixel ratio. */
   dpr: number
   shadowMapSize: number
+  /** Soft contact shadow under the base (used when AO is off). */
   contactShadows: boolean
-  antialias: boolean
+  /** Wood shader detail: 0 = flat grain only, 1 = fibres + relief. */
+  woodDetail: 0 | 1
+  /** Studio environment light (soft reflections on bevels). */
+  envLight: boolean
+  ao: false | 'half' | 'full'
+  dof: 'none' | 'tiltshift' | 'bokeh'
+  bloom: boolean
+  aa: 'fxaa' | 'smaa'
 }
 
-/** PRD §5.5. AO / DOF flags join these in M2. */
+/** PRD §5.5. */
 export const TIERS: Record<QualityTier, TierSettings> = {
-  low: { dpr: 1.5, shadowMapSize: 1024, contactShadows: false, antialias: false },
-  medium: { dpr: 2, shadowMapSize: 1024, contactShadows: true, antialias: true },
-  high: { dpr: 2, shadowMapSize: 2048, contactShadows: true, antialias: true },
+  low: { dpr: 1.5, shadowMapSize: 1024, contactShadows: true, woodDetail: 0, envLight: false, ao: false, dof: 'none', bloom: false, aa: 'fxaa' },
+  medium: { dpr: 2, shadowMapSize: 1024, contactShadows: false, woodDetail: 1, envLight: true, ao: 'half', dof: 'tiltshift', bloom: false, aa: 'smaa' },
+  high: { dpr: 2, shadowMapSize: 2048, contactShadows: false, woodDetail: 1, envLight: true, ao: 'full', dof: 'bokeh', bloom: true, aa: 'smaa' },
 }
 
 export const LOWER: Record<QualityTier, QualityTier> = { high: 'medium', medium: 'low', low: 'low' }
