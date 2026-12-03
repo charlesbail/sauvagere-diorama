@@ -1,7 +1,28 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
-import { HouseScene, type CameraShot, type HouseHandle, type LookName, type QualitySetting, type QualityTier } from '@/src/house'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import dynamic from 'next/dynamic'
+import {
+  HouseScene,
+  SAMPLE_MESSAGES,
+  dateAtLocalHours,
+  localHours,
+  sunPosition,
+  type CameraShot,
+  type Conditions,
+  type HouseHandle,
+  type LookName,
+  type LookOverrides,
+  type PaperParams,
+  type QualitySetting,
+  type QualityTier,
+  type SceneMode,
+  type WeatherType,
+} from '@/src/house'
+import { DEFAULT_ENV, WEATHER, type EnvState, type SharedState } from './state'
+
+// Debug GUI (leva) — fetched only with ?debug, never part of the house module.
+const DebugPanel = dynamic(() => import('./DebugPanel'), { ssr: false })
 
 const SHOTS: { id: CameraShot; label: string }[] = [
   { id: 'front', label: 'Front' },
@@ -21,6 +42,60 @@ export function Demo() {
   const [tier, setTier] = useState<QualityTier | null>(null)
   const [autoRotate, setAutoRotate] = useState(false)
   const [mounted, setMounted] = useState(true)
+  const [overrides, setOverrides] = useState<LookOverrides | undefined>()
+  const [mode, setMode] = useState<SceneMode>('diorama')
+  const [env, setEnv] = useState<EnvState>(DEFAULT_ENV)
+  const [conditions, setConditions] = useState<Conditions | null>(null)
+  const [playing, setPlaying] = useState(false)
+  const [paper, setPaper] = useState<PaperParams | undefined>()
+  const [fov, setFov] = useState(25)
+
+  const shared = useMemo<SharedState>(
+    () => ({ look, mode, roofOpen, quality, autoRotate, playing, env }),
+    [look, mode, roofOpen, quality, autoRotate, playing, env],
+  )
+  const setShared = useCallback((s: SharedState) => {
+    setLook(s.look)
+    setMode(s.mode)
+    setRoofOpen(s.roofOpen)
+    setQuality(s.quality)
+    setAutoRotate(s.autoRotate)
+    setPlaying(s.playing)
+    setEnv(s.env)
+  }, [])
+
+  // Play the 24 h cycle in ~48 s (state updates capped at 30/s).
+  useEffect(() => {
+    if (!playing) return
+    let last = performance.now()
+    const id = setInterval(() => {
+      const now = performance.now()
+      const dt = (now - last) / 1000
+      last = now
+      setEnv((e) => ({ ...e, manualTime: true, time: (e.time + dt * 0.5) % 24 }))
+    }, 33)
+    return () => clearInterval(id)
+  }, [playing])
+
+  // Screenshot / test hook (debug only).
+  useEffect(() => {
+    if (!debug) return
+    const w = window as unknown as { __demo?: unknown }
+    w.__demo = {
+      setEnv: (e: Partial<EnvState>) => setEnv((s) => ({ ...s, ...e })),
+      setMode,
+      setLook,
+      setRoofOpen,
+      setQuality,
+      print: (text: string, opts?: Partial<PaperParams>) => house.current?.printMessage(text, opts),
+      pausePrint: (p: boolean) => house.current?.setPrintPaused(p),
+      clearTicket: () => house.current?.clearTicket(),
+      sun: (h: number) => sunPosition(dateAtLocalHours(h)),
+    }
+    return () => {
+      delete w.__demo
+    }
+  }, [debug])
 
   useEffect(() => setDebug(new URLSearchParams(window.location.search).has('debug')), [])
 
@@ -43,7 +118,14 @@ export function Demo() {
         <HouseScene
           ref={house}
           look={look}
+          overrides={overrides}
           roofOpen={roofOpen}
+          mode={mode}
+          time={env.manualTime ? env.time : undefined}
+          weather={env.manualWeather ? { type: env.type, intensity: env.intensity, wind: env.wind, snowAccumulation: env.snow } : undefined}
+          paper={paper}
+          fov={fov}
+          onConditions={setConditions}
           quality={quality}
           autoRotate={autoRotate}
           onQualityChange={setTier}
@@ -64,8 +146,77 @@ export function Demo() {
         <button className="btn" aria-pressed={roofOpen} onClick={() => setRoofOpen((v) => !v)}>
           {roofOpen ? 'Close roof' : 'Lift roof'}
         </button>
+        <button className="btn" onClick={() => house.current?.printMessage(SAMPLE_MESSAGES[Math.floor(Math.random() * SAMPLE_MESSAGES.length)])}>
+          Print a message
+        </button>
       </div>
 
+      <section className="grid gap-3 rounded-2xl bg-white/70 p-4 text-sm shadow-sm" aria-label="Time and weather">
+        <div className="flex items-baseline justify-between gap-3">
+          <h2 className="font-semibold">Time & weather</h2>
+          {conditions && (
+            <span className="text-xs opacity-60">
+              {formatHours(localHours(conditions.date))} in Vaugneray · {conditions.weather.type} {Math.round(conditions.weather.intensity * 100)}% · {conditions.source}
+            </span>
+          )}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {(['studio', 'diorama'] as const).map((m) => (
+            <button key={m} className="btn" aria-pressed={mode === m} onClick={() => setMode(m)}>
+              {m === 'studio' ? 'Studio' : 'Diorama'}
+            </button>
+          ))}
+        </div>
+        <label className="flex items-center gap-3">
+          <input type="checkbox" checked={env.manualTime} onChange={(e) => setEnv({ ...env, manualTime: e.target.checked })} />
+          <span className="w-14">Time</span>
+          <input
+            type="range"
+            min={0}
+            max={24}
+            step={0.25}
+            value={env.manualTime ? env.time : conditions ? localHours(conditions.date) : 12}
+            onChange={(e) => setEnv({ ...env, manualTime: true, time: Number(e.target.value) })}
+            className="flex-1"
+            aria-label="Time of day"
+          />
+          <span className="w-12 tabular-nums">{env.manualTime ? formatHours(env.time) : 'live'}</span>
+          <button className="btn" aria-pressed={playing} onClick={() => setPlaying((p) => !p)}>
+            {playing ? 'Pause' : 'Play'}
+          </button>
+        </label>
+        <label className="flex items-center gap-3">
+          <input type="checkbox" checked={env.manualWeather} onChange={(e) => setEnv({ ...env, manualWeather: e.target.checked })} />
+          <span className="w-14">Weather</span>
+          <select
+            value={env.type}
+            onChange={(e) => setEnv({ ...env, manualWeather: true, type: e.target.value as WeatherType })}
+            className="field flex-1"
+            aria-label="Weather type"
+          >
+            {WEATHER.map((w) => (
+              <option key={w} value={w}>
+                {w}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex items-center gap-3">
+          <span className="w-20">Intensity</span>
+          <input type="range" min={0} max={1} step={0.05} value={env.intensity} onChange={(e) => setEnv({ ...env, manualWeather: true, intensity: Number(e.target.value) })} className="flex-1" />
+          <span className="w-10 tabular-nums">{Math.round(env.intensity * 100)}%</span>
+        </label>
+        <label className="flex items-center gap-3">
+          <span className="w-20">Wind</span>
+          <input type="range" min={0} max={15} step={0.5} value={env.wind} onChange={(e) => setEnv({ ...env, manualWeather: true, wind: Number(e.target.value) })} className="flex-1" />
+          <span className="w-10 tabular-nums">{env.wind} m/s</span>
+        </label>
+        <p className="text-xs opacity-60">Unticked = live: the clock and Open-Meteo weather in Vaugneray.</p>
+      </section>
+
+      {debug && (
+        <DebugPanel house={house} shared={shared} setShared={setShared} tier={tier} onOverrides={setOverrides} onPaper={setPaper} onFov={setFov} />
+      )}
       {debug && (
         <section className="grid gap-3 rounded-2xl bg-white/70 p-4 text-sm shadow-sm" aria-label="Debug controls">
           <h2 className="font-semibold">Debug</h2>
@@ -114,6 +265,11 @@ export function Demo() {
       `}</style>
     </main>
   )
+}
+
+function formatHours(h: number) {
+  const m = Math.round(h * 60) % (24 * 60)
+  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
 }
 
 /** Rendered frames per second (0 when idle: the scene renders on demand). */

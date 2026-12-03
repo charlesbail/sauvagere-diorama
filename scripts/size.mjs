@@ -7,7 +7,11 @@ const kb = (b) => (b / 1024).toFixed(1) + ' KB'
 
 const isInitial = (c) => c.isInitialByEntrypoint && Object.keys(c.isInitialByEntrypoint).length > 0
 const initial = report.filter(isInitial)
-const lazy = report.filter((c) => !isInitial(c))
+// Demo-only lazy chunks (debug GUI) are not part of the house module.
+const isDemo = (c) => leaves(c).some((m) => /src\/demo|node_modules\/leva\//.test(m.path ?? ''))
+const lazyAll = report.filter((c) => !isInitial(c))
+const demo = lazyAll.filter(isDemo)
+const lazy = lazyAll.filter((c) => !isDemo(c))
 
 function bucket(path) {
   const m = path.match(/node_modules\/((?:@[^/]+\/)?[^/]+)/g)

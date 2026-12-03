@@ -5,10 +5,26 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 import type { CameraShot } from '../types'
+import type { SceneMode } from '../config/environment'
 import { SHOTS, TARGET, fitDistance } from './shots'
+
+/** Where the camera is: its orbit point and its position around it. */
+export interface CameraView {
+  target: Vector3
+  spherical: Spherical
+}
 
 export interface RigApi {
   setShot(shot: CameraShot, durationMs?: number): Promise<void>
+  /** Current view (to come back to it later). */
+  save(): CameraView
+  /** Eases back to a saved view. */
+  restore(v: CameraView, durationMs?: number): Promise<void>
+  /**
+   * Eases to a close-up: orbits around `point` and frames a box of the given half extents (mm)
+   * from the given angles (same convention as SHOTS). The user can still orbit around it.
+   */
+  closeUp(point: [number, number, number], half: { w: number; h: number }, angles: { azimuth: number; polar: number }, durationMs?: number): Promise<void>
 }
 
 interface Props {
@@ -19,17 +35,21 @@ interface Props {
   /** Element that receives the wheel gate and keyboard controls. */
   container: HTMLElement | null
   apiRef: { current: RigApi | null }
+  mode: SceneMode
+  fov: number
 }
 
 interface Tween {
   from: Spherical
   to: Spherical
+  fromTarget: Vector3
+  toTarget: Vector3
   t: number
   dur: number
   resolve: () => void
 }
 
-const target = new Vector3(...TARGET)
+const HOME = new Vector3(...TARGET)
 const tmp = new Vector3()
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
 
@@ -37,7 +57,7 @@ const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 
  * Orbit camera (PRD §5.4): rotation + clamped polar angle and zoom, damping, no pan.
  * One finger orbits, two fingers pinch-zoom. Smooth transitions between named shots.
  */
-export function CameraRig({ initialShot, autoRotate, reducedMotion, enabled, container, apiRef }: Props) {
+export function CameraRig({ initialShot, autoRotate, reducedMotion, enabled, container, apiRef, mode, fov }: Props) {
   // Pinned to the perspective camera, so a temporary debug camera doesn't rebuild the controls.
   const get = useThree((s) => s.get)
   const [camera] = useState(() => get().camera as PerspectiveCamera)
@@ -45,7 +65,9 @@ export function CameraRig({ initialShot, autoRotate, reducedMotion, enabled, con
   const invalidate = useThree((s) => s.invalidate)
   const controls = useRef<OrbitControlsImpl>(null)
   const tween = useRef<Tween | null>(null)
-  const fit = fitDistance(size.width / Math.max(size.height, 1))
+  // Orbit point: the model's centre, or the paper slot during a print close-up.
+  const [target] = useState(() => HOME.clone())
+  const fit = fitDistance(size.width / Math.max(size.height, 1), mode, fov)
   const lastFit = useRef(fit)
 
   const shotSpherical = (shot: CameraShot) => {
@@ -64,7 +86,8 @@ export function CameraRig({ initialShot, autoRotate, reducedMotion, enabled, con
   useEffect(() => {
     const c = controls.current
     if (!c) return
-    c.minDistance = fit * 0.45
+    // Closer is allowed while orbiting a close-up point.
+    c.minDistance = target.equals(HOME) ? fit * 0.45 : Math.min(fit * 0.45, camera.position.distanceTo(target))
     c.maxDistance = fit * 1.9
     if (lastFit.current !== fit) {
       tmp.copy(camera.position).sub(target).multiplyScalar(fit / lastFit.current)
@@ -73,22 +96,38 @@ export function CameraRig({ initialShot, autoRotate, reducedMotion, enabled, con
     }
     c.update()
     invalidate()
-  }, [fit, camera, invalidate])
+  }, [fit, camera, invalidate, target])
+
+  // Initial orbit point (not passed as a prop: the rig moves it during close-ups).
+  useLayoutEffect(() => {
+    controls.current?.target.copy(target)
+    controls.current?.update()
+  }, [target])
 
   // Imperative API.
   useEffect(() => {
+    const go = (to: Spherical, durationMs: number, toTarget: Vector3 = HOME) => {
+      tween.current?.resolve()
+      const from = new Spherical().setFromVector3(tmp.copy(camera.position).sub(target))
+      // Shortest way round.
+      while (to.theta - from.theta > Math.PI) to.theta -= Math.PI * 2
+      while (to.theta - from.theta < -Math.PI) to.theta += Math.PI * 2
+      return new Promise<void>((resolve) => {
+        tween.current = { from, to, fromTarget: target.clone(), toTarget: toTarget.clone(), t: 0, dur: reducedMotion ? 0 : durationMs, resolve }
+        invalidate()
+      })
+    }
     apiRef.current = {
+      save: () => ({ target: target.clone(), spherical: new Spherical().setFromVector3(tmp.copy(camera.position).sub(target)) }),
+      restore: (v, durationMs = 1200) => go(v.spherical.clone(), durationMs, v.target),
+      closeUp(point, half, angles, durationMs = 1200) {
+        const t = Math.tan(MathUtils.degToRad(fov / 2))
+        const aspect = size.width / Math.max(size.height, 1)
+        const radius = Math.max(half.h / t, half.w / (t * aspect))
+        return go(new Spherical(radius, angles.polar, angles.azimuth), durationMs, new Vector3(...point))
+      },
       setShot(shot, durationMs = 1200) {
-        tween.current?.resolve()
-        const from = new Spherical().setFromVector3(tmp.copy(camera.position).sub(target))
-        const to = shotSpherical(shot)
-        // Shortest way round.
-        while (to.theta - from.theta > Math.PI) to.theta -= Math.PI * 2
-        while (to.theta - from.theta < -Math.PI) to.theta += Math.PI * 2
-        return new Promise<void>((resolve) => {
-          tween.current = { from, to, t: 0, dur: reducedMotion ? 0 : durationMs, resolve }
-          invalidate()
-        })
+        return go(shotSpherical(shot), durationMs)
       },
     }
     return () => {
@@ -106,10 +145,18 @@ export function CameraRig({ initialShot, autoRotate, reducedMotion, enabled, con
       MathUtils.lerp(tw.from.phi, tw.to.phi, e),
       MathUtils.lerp(tw.from.theta, tw.to.theta, e),
     )
+    target.lerpVectors(tw.fromTarget, tw.toTarget, e)
     camera.position.setFromSpherical(s).add(target)
-    controls.current?.update()
+    const c = controls.current
+    if (c) {
+      c.target.copy(target)
+      // Let the close-up get nearer than the usual zoom limit.
+      c.minDistance = Math.min(lastFit.current * 0.45, s.radius)
+      c.update()
+    }
     invalidate()
     if (tw.t >= 1) {
+      if (c && target.equals(HOME)) c.minDistance = lastFit.current * 0.45
       tween.current = null
       tw.resolve()
     }
@@ -163,7 +210,6 @@ export function CameraRig({ initialShot, autoRotate, reducedMotion, enabled, con
       camera={camera}
       makeDefault
       enabled={enabled}
-      target={TARGET}
       enablePan={false}
       enableDamping
       dampingFactor={0.08}

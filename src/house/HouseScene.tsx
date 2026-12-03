@@ -1,10 +1,13 @@
 'use client'
 
-import { useEffect, useImperativeHandle, useRef, useState } from 'react'
+import { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import type { Ref } from 'react'
 import dynamic from 'next/dynamic'
 import type { RigApi } from './scene/CameraRig'
-import type { HouseHandle, HouseSceneProps } from './types'
+import type { PrintApi } from './scene/Paper'
+import type { Conditions, HouseHandle, HouseSceneProps, PrintOptions } from './types'
+import { dateAtLocalHours } from './config/environment'
+import { useLiveConditions } from './live'
 import poster from './assets/poster.jpg'
 
 /*
@@ -23,13 +26,39 @@ export function HouseScene({
   ariaLabel = DEFAULT_LABEL,
   debug,
   onReady,
+  time,
+  weather,
+  live = true,
+  onConditions,
   ...rest
 }: HouseSceneProps & { ref?: Ref<HouseHandle> }) {
+  // Live data runs here, in the light shell: it works before (and without) the 3D chunk.
+  const liveNow = useLiveConditions({ weather: live && !weather })
+  // Keyed on values, not object identity: inline `weather={{...}}` props must not loop.
+  const timeKey = time instanceof Date ? time.getTime() : time
+  const { type: wType, intensity: wInt, wind: wWind, snowAccumulation: wSnow } = weather ?? {}
+  const conditions = useMemo<Conditions>(() => {
+    const date =
+      timeKey === undefined ? liveNow.date : time instanceof Date ? new Date(timeKey) : dateAtLocalHours(timeKey, liveNow.date)
+    if (wType) return { date, weather: { type: wType, intensity: wInt ?? 1, wind: wWind, snowAccumulation: wSnow }, source: 'manual' }
+    return { ...liveNow, date }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `time` is read through timeKey
+  }, [timeKey, wType, wInt, wWind, wSnow, liveNow])
+  useEffect(() => onConditions?.(conditions), [conditions, onConditions])
+
   const [ready, setReady] = useState(false)
   const [contextLost, setContextLost] = useState(false)
   const [urlDebug, setUrlDebug] = useState(false)
   const rigRef = useRef<RigApi | null>(null)
   const invalidateRef = useRef<(() => void) | null>(null)
+  const printRef = useRef<PrintApi | null>(null)
+  // Prints asked for before the 3D chunk is up wait here, then play in order.
+  const pending = useRef<{ text: string; opts?: PrintOptions; resolve: () => void }[]>([])
+  const flushPrints = () => {
+    const api = printRef.current
+    if (!api) return
+    for (const job of pending.current.splice(0)) api.print(job.text, job.opts).then(job.resolve)
+  }
 
   useEffect(() => setUrlDebug(new URLSearchParams(window.location.search).has('debug')), [])
 
@@ -38,6 +67,15 @@ export function HouseScene({
     () => ({
       setCameraShot: (shot, opts) => rigRef.current?.setShot(shot, opts?.durationMs) ?? Promise.resolve(),
       invalidate: () => invalidateRef.current?.(),
+      printMessage: (text, opts) =>
+        printRef.current
+          ? printRef.current.print(text, opts)
+          : new Promise<void>((resolve) => pending.current.push({ text, opts, resolve })),
+      setPrintPaused: (paused) => printRef.current?.setPaused(paused),
+      clearTicket: () => {
+        printRef.current?.clear()
+        for (const job of pending.current.splice(0)) job.resolve()
+      },
     }),
     [],
   )
@@ -53,12 +91,15 @@ export function HouseScene({
     >
       <HouseCanvas
         {...rest}
+        conditions={conditions}
         debug={debug ?? urlDebug}
         rigRef={rigRef}
+        printRef={printRef}
         invalidateRef={invalidateRef}
         onContextLost={setContextLost}
         onReady={() => {
           setReady(true)
+          flushPrints()
           onReady?.()
         }}
       />

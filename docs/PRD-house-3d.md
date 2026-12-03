@@ -46,6 +46,7 @@ Reference material lives in `docs/references/` (see §11). **Read the plans PDF 
 | **Print and stamp textures**: risograph grain, block-print silhouettes, paper | stamps, linocut houses, teal illustration | A subtle **paper grain** overlay in post. The paper ticket and 2D UI use this print language. |
 | **Tiny Glade** (game screenshots) | the 3 screenshots | Soft ambient occlusion, warm light, **tilt-shift depth of field**, a cosy night look with glowing windows. |
 | **Removable roof** | madlab, plans p.5 | Roof is a separate object that can lift off (maintenance view, debug). |
+| **Small-scale scenery** (added at M3): low-poly island, bell-jar dioramas, toon lighthouse, Tolan app | `art-direction/*` | Simple colours and mood, a few simple props, a small world around the house. Props are low-poly painted-wood miniatures (cone and lollipop trees, rocks, stepping stones, flowers, short grass tufts) on a plywood island; no realism. |
 
 ### 3.2 Look presets (switchable in the debug GUI)
 1. **`plans`** (DEFAULT, the real finish): **the cream walls are bare, unpainted wood** (light plywood or ash, visible grain, clear matte varnish). **Everything else is the same wood, painted** matte in the PDF colours: roof, tower, pyramid, chimneys, base plate and every opening. Where paint is thin, wood grain should show through faintly. The `cream` hex is the target average tone of the bare wood.
@@ -144,7 +145,7 @@ Exact positions are not critical for v1. Make the config easy to edit, and expos
 ## 6. Environment
 
 ### 6.1 Scene modes
-- **`studio`** (default): seamless backdrop or table, colour driven by the time of day.
+- **`studio`**: seamless backdrop or table, colour driven by the time of day.
 - **`diorama`**: a small ground patch around the base (grass and a few miniature trees), floating in a soft gradient. Grass is **instanced**, stylised and short, with wind sway. Trees are lollipop or cone shaped (sage, teal, mustard), like the Etsy references.
 
 ### 6.2 Day / night
@@ -175,15 +176,15 @@ Exact positions are not critical for v1. Make the config easy to edit, and expos
 The paper comes out of the **slot on the back facade**, which ties the app message to the physical printer.
 
 ### 7.1 Sequence
-1. **Pre-roll** (optional): the camera eases to a back ¾ shot. A tiny "printer hum" shake of the house (amplitude in the GUI).
+1. **Pre-roll** (optional): the camera eases to a close-up on the slot, from behind (decision 2026-12-03, replaces the back ¾ shot). A tiny "printer hum" shake of the house (amplitude in the GUI).
 2. **Feed**: a strip of thermal paper (default width 58 mm, matching standard thermal printers) pushes out of the slot at `feedSpeed`, in steps or smoothly (the `stepped` option imitates a thermal printer's line-by-line motion).
 3. **Print reveal**: the message text appears on the paper as it comes out (a canvas texture updated line by line). Monospace / receipt font, slight ink unevenness.
 4. **Curl / droop**: the strip bends under gravity as it gets longer (bone or vertex-shader bend; `curl` and `stiffness` params).
-5. **End**: one of `tear` (strip detaches, falls and lands on the table), `stay` (hangs from the slot), or `flyAway` (flutters off with the wind). Tear includes a small jagged-edge effect.
+5. **End**: the ticket always stays hanging from the slot; it never falls to the ground (decision 2026-12-03: `tear` and `flyAway` dropped).
 6. **Return**: the camera eases back to the previous shot. The ticket can remain visible until the next one.
 
 ### 7.2 Parameters (all in the GUI)
-`message`, `paperWidth`, `paperLength` (auto from text or fixed), `feedSpeed`, `stepped`, `stepInterval`, `curl`, `stiffness`, `endMode`, `cameraFollow` (bool), `shakeAmount`, `paperColor`, `inkColor`, `fontSize`, `grain`.
+`message`, `paperWidth`, `paperLength` (auto from text or fixed), `feedSpeed`, `stepped`, `stepInterval`, `curl`, `stiffness`, `cameraFollow` (bool), `shakeAmount`, `paperColor`, `inkColor`, `fontSize`, `grain`.
 GUI buttons: **Play**, **Pause**, **Reset**, **Random message**.
 
 ### 7.3 API
@@ -245,9 +246,12 @@ After each milestone, take screenshots (front, back ¾, night, rain) and compare
 - `docs/references/plans/MTM_CharlesMaison.pdf`: designer's plans (front, sides, back, dimensions, removable roof).
 - `docs/references/pinterest/*.jpg`: moodboard (wood, painted roofs, studio photography, stamps, prints, illustration).
 - `docs/references/tiny-glade/*.png`: render mood (AO, tilt-shift, night).
+- `docs/references/art-direction/*`: scenery and mood (added at M3): low-poly island, bell-jar dioramas, toon lighthouse island, Tolan app screenshot.
 
 ## 12. Decisions made
+- Default scene mode: **`diorama`** (decided after M3, following the new art-direction references). `studio` stays available.
 - Finish: the cream walls are bare wood; every other part is the same wood, painted.
 - Roof height, chimneys and slot: measured from the PDF (§4). Confirm with the designer when the physical prototype exists.
 - Tower top: square pyramid.
 - Weather and daylight: live data for Vaugneray, France (§6.4).
+- Printing (after M4): the camera closes in on the slot while the ticket prints, and the ticket always stays hanging from the slot (no tear, no fly-away).
