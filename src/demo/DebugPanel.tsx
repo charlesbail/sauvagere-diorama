@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Leva, button, folder, monitor, useControls } from 'leva'
 import {
   DEFAULT_PAPER,
@@ -15,12 +15,14 @@ import {
 } from '@/src/house'
 import { DEFAULT_SHORE, setShore, type ShoreParams } from '@/src/house/scene/env/ground'
 import { WEATHER, type SharedState } from './state'
+import savedPreset from './debug-preset.json'
 import { PropsPanel } from './props/PropsPanel'
 
 /*
  * Debug GUI (PRD §8.3), loaded only with ?debug and never part of the house module.
  * Every value lives in one flat leva store, so a preset is simply that store as JSON:
- * copy / download / import / paste, auto-saved to localStorage.
+ * copy / download / import / paste, auto-saved to localStorage. Save (title bar) writes it to
+ * src/demo/debug-preset.json, which then serves as the defaults (dev only).
  */
 
 const STORAGE_KEY = 'sauvagere.debug.preset.v1'
@@ -401,9 +403,10 @@ export default function DebugPanel({ house, shared, setShared, tier, onOverrides
   // mode and roof start from the page defaults; imported presets still set them.
   useEffect(() => {
     const saved = localStorage.getItem(STORAGE_KEY)
-    const values = saved && parsePreset(saved)
-    if (!values) return
+    // Repo preset first, then this browser's auto-save on top.
+    const values = { ...(parsePreset(JSON.stringify(savedPreset)) ?? {}), ...((saved && parsePreset(saved)) || {}) }
     for (const k of SHARED_KEYS) if (k !== 'look') delete values[k]
+    if (!Object.keys(values).length) return
     applyValues(values)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -461,17 +464,68 @@ export default function DebugPanel({ house, shared, setShared, tier, onOverrides
     }
   }, [shared])
 
+  // Save to the repo file; the dot shows tuning that differs from it.
+  const [fileJson, setFileJson] = useState(() => JSON.stringify(saveValues({ ...codeDefaults(), ...savedPreset.values })))
+  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
+  const curJson = JSON.stringify(saveValues(v as Flat))
+  const dirty = curJson !== fileJson
+  async function save() {
+    setSaveStatus('saving')
+    try {
+      const res = await fetch('/api/debug-preset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ values: JSON.parse(curJson) }) })
+      if (!res.ok) throw new Error((await res.json()).error)
+      setFileJson(curJson)
+      setSaveStatus('saved')
+      setTimeout(() => setSaveStatus((s) => (s === 'saved' ? 'idle' : s)), 1500)
+    } catch (e) {
+      console.warn('Debug preset not saved:', e)
+      setSaveStatus('error')
+    }
+  }
+  const title = (
+    <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+      <span>{tier ? `Tuning · ${tier}` : 'Tuning'}</span>
+      <button
+        type="button"
+        title="Write every tuning value to src/demo/debug-preset.json (the panel's defaults)"
+        // The title bar's drag captures the pointer, so the browser never fires `click` here:
+        // save on release instead (and on click only for the keyboard, detail 0).
+        onPointerDown={(e) => e.stopPropagation()}
+        onPointerUp={(e) => {
+          e.stopPropagation()
+          if (e.button === 0) void save()
+        }}
+        onClick={(e) => {
+          e.stopPropagation()
+          if (e.detail === 0) void save()
+        }}
+        disabled={saveStatus === 'saving'}
+        style={{
+          padding: '1px 8px',
+          borderRadius: 4,
+          border: 'none',
+          cursor: 'pointer',
+          fontSize: 11,
+          background: saveStatus === 'error' ? '#c0392b' : dirty ? '#007bff' : '#3a3d45',
+          color: 'white',
+        }}
+      >
+        {saveStatus === 'saving' ? 'Saving…' : saveStatus === 'saved' ? 'Saved' : saveStatus === 'error' ? 'Save failed' : dirty ? 'Save •' : 'Save'}
+      </button>
+    </span>
+  )
+
   return (
     <>
       <PropsPanel />
-      <Leva collapsed titleBar={{ title: tier ? `Tuning · ${tier}` : 'Tuning' }} />
+      <Leva collapsed titleBar={{ title }} />
     </>
   )
 }
 
 /* ---------- Presets ---------- */
 
-function defaults(): Flat {
+function codeDefaults(): Flat {
   return {
     ...lookValues('plans'),
     fov: DEFAULT_FOV,
@@ -480,7 +534,17 @@ function defaults(): Flat {
     ...Object.fromEntries(Object.entries(DEFAULT_PAPER).map(([k, val]) => [k === 'grain' ? 'paperGrain' : k, val])),
   }
 }
-const ALL_KEYS = new Set([...Object.keys(defaults()), ...SHARED_KEYS, ...LOOK_KEYS])
+const ALL_KEYS = new Set([...Object.keys(codeDefaults()), ...SHARED_KEYS, ...LOOK_KEYS])
+/** Saved in the repo file: the tuning, not time / weather / mode (those follow the page). */
+const SAVE_KEYS = [...ALL_KEYS].filter((k) => k === 'look' || !SHARED_KEYS.includes(k))
+
+/** The code defaults with the repo preset on top. */
+function defaults(): Flat {
+  return { ...codeDefaults(), ...(parsePreset(JSON.stringify(savedPreset)) ?? {}) }
+}
+function saveValues(v: Flat): Flat {
+  return Object.fromEntries(SAVE_KEYS.filter((k) => k in v).map((k) => [k, v[k]]))
+}
 
 function presetJson(v: Flat) {
   const values: Flat = {}
@@ -493,7 +557,7 @@ function parsePreset(text: string): Flat | null {
   try {
     const data = JSON.parse(text) as { app?: string; values?: Flat }
     if (data.app !== 'sauvagere-diorama' || !data.values) return null
-    const ref = { ...defaults(), ...sharedToFlat({ look: 'plans', mode: 'diorama', roofOpen: false, quality: 'auto', autoRotate: false, playing: false, env: { manualTime: false, time: 0, manualWeather: false, type: 'clear', intensity: 0, wind: 0 } }) }
+    const ref = { ...codeDefaults(), ...sharedToFlat({ look: 'plans', mode: 'diorama', roofOpen: false, quality: 'auto', autoRotate: false, playing: false, env: { manualTime: false, time: 0, manualWeather: false, type: 'clear', intensity: 0, wind: 0 } }) }
     const out: Flat = {}
     for (const [k, val] of Object.entries(data.values)) if (k in ref && typeof val === typeof ref[k]) out[k] = val
     return out
