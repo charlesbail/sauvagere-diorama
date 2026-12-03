@@ -3,8 +3,6 @@
  * Lengths in mm, speeds in mm/s, times in seconds.
  */
 
-export type TicketEnd = 'tear' | 'stay' | 'flyAway'
-
 export interface PaperParams {
   /** Strip width. 58 mm is the standard thermal roll. */
   paperWidth: number
@@ -20,8 +18,7 @@ export interface PaperParams {
   curl: number
   /** Resistance to bending under its own weight (0–1). */
   stiffness: number
-  endMode: TicketEnd
-  /** Ease to the back ¾ shot while printing, then back to where the camera was. */
+  /** Close in on the slot while printing, then go back to where the camera was. The ticket always stays. */
   cameraFollow: boolean
   /** Printer hum: house shake amplitude while feeding (mm). */
   shakeAmount: number
@@ -41,7 +38,6 @@ export const DEFAULT_PAPER: PaperParams = {
   stepInterval: 0.09,
   curl: 0.35,
   stiffness: 0.45,
-  endMode: 'tear',
   cameraFollow: true,
   shakeAmount: 0.35,
   paperColor: '#f7f4ec',

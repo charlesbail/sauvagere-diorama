@@ -176,15 +176,15 @@ Exact positions are not critical for v1. Make the config easy to edit, and expos
 The paper comes out of the **slot on the back facade**, which ties the app message to the physical printer.
 
 ### 7.1 Sequence
-1. **Pre-roll** (optional): the camera eases to a back ¾ shot. A tiny "printer hum" shake of the house (amplitude in the GUI).
+1. **Pre-roll** (optional): the camera eases to a close-up on the slot, from behind (decision 2026-12-03, replaces the back ¾ shot). A tiny "printer hum" shake of the house (amplitude in the GUI).
 2. **Feed**: a strip of thermal paper (default width 58 mm, matching standard thermal printers) pushes out of the slot at `feedSpeed`, in steps or smoothly (the `stepped` option imitates a thermal printer's line-by-line motion).
 3. **Print reveal**: the message text appears on the paper as it comes out (a canvas texture updated line by line). Monospace / receipt font, slight ink unevenness.
 4. **Curl / droop**: the strip bends under gravity as it gets longer (bone or vertex-shader bend; `curl` and `stiffness` params).
-5. **End**: one of `tear` (strip detaches, falls and lands on the table), `stay` (hangs from the slot), or `flyAway` (flutters off with the wind). Tear includes a small jagged-edge effect.
+5. **End**: the ticket always stays hanging from the slot; it never falls to the ground (decision 2026-12-03: `tear` and `flyAway` dropped).
 6. **Return**: the camera eases back to the previous shot. The ticket can remain visible until the next one.
 
 ### 7.2 Parameters (all in the GUI)
-`message`, `paperWidth`, `paperLength` (auto from text or fixed), `feedSpeed`, `stepped`, `stepInterval`, `curl`, `stiffness`, `endMode`, `cameraFollow` (bool), `shakeAmount`, `paperColor`, `inkColor`, `fontSize`, `grain`.
+`message`, `paperWidth`, `paperLength` (auto from text or fixed), `feedSpeed`, `stepped`, `stepInterval`, `curl`, `stiffness`, `cameraFollow` (bool), `shakeAmount`, `paperColor`, `inkColor`, `fontSize`, `grain`.
 GUI buttons: **Play**, **Pause**, **Reset**, **Random message**.
 
 ### 7.3 API
@@ -254,3 +254,4 @@ After each milestone, take screenshots (front, back ¾, night, rain) and compare
 - Roof height, chimneys and slot: measured from the PDF (§4). Confirm with the designer when the physical prototype exists.
 - Tower top: square pyramid.
 - Weather and daylight: live data for Vaugneray, France (§6.4).
+- Printing (after M4): the camera closes in on the slot while the ticket prints, and the ticket always stays hanging from the slot (no tear, no fly-away).

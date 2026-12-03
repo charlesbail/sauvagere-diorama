@@ -1,8 +1,8 @@
 import type { LookName, LookOverrides } from './config/looks'
 import type { Conditions, SceneMode, Weather, WeatherType } from './config/environment'
-import type { PaperParams, PrintOptions, TicketEnd } from './config/paper'
+import type { PaperParams, PrintOptions } from './config/paper'
 
-export type { Conditions, LookName, LookOverrides, PaperParams, PrintOptions, SceneMode, TicketEnd, Weather, WeatherType }
+export type { Conditions, LookName, LookOverrides, PaperParams, PrintOptions, SceneMode, Weather, WeatherType }
 export type QualitySetting = 'auto' | QualityTier
 export type QualityTier = 'low' | 'medium' | 'high'
 export type CameraShot = 'front' | 'back' | 'three-quarter' | 'back-three-quarter' | 'top'

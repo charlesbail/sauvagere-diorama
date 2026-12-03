@@ -5,10 +5,10 @@
  *   const house = useRef<HouseHandle>(null)
  *   <HouseScene ref={house} look="plans" roofOpen={open} className="h-[60dvh]" />
  *   house.current?.setCameraShot('back-three-quarter')
- *   await house.current?.printMessage('Bonjour !', { endMode: 'stay' })
+ *   await house.current?.printMessage('Bonjour !')
  */
 export { HouseScene } from './HouseScene'
-export type { CameraShot, Conditions, HouseHandle, HouseSceneProps, LookName, LookOverrides, PaperParams, PrintOptions, QualitySetting, QualityTier, SceneMode, TicketEnd, Weather, WeatherType } from './types'
+export type { CameraShot, Conditions, HouseHandle, HouseSceneProps, LookName, LookOverrides, PaperParams, PrintOptions, QualitySetting, QualityTier, SceneMode, Weather, WeatherType } from './types'
 export { PLACE, dateAtLocalHours, localHours, sunPosition, weatherFromOpenMeteo } from './config/environment'
 export { fetchLiveWeather, useLiveConditions } from './live'
 export { houseConfig } from './config/houseConfig'

@@ -1,24 +1,24 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { BufferAttribute, BufferGeometry, CanvasTexture, Color, DoubleSide, MeshStandardMaterial } from 'three'
-import type { IUniform, Mesh, Object3D, Spherical } from 'three'
+import type { IUniform, Mesh, Object3D } from 'three'
 import { useFrame, useThree } from '@react-three/fiber'
 import { houseConfig } from '../config/houseConfig'
 import type { PaperParams, PrintOptions } from '../config/paper'
 import type { SceneMode } from '../config/environment'
-import type { RigApi } from './CameraRig'
-import type { EnvController } from './env/controller'
-import { BASE, FLOOR_Y, L, insideIsland, onBase } from './env/ground'
+import type { CameraView, RigApi } from './CameraRig'
+import { FLOOR_Y, L, insideIsland, onBase } from './env/ground'
 
 /*
  * Paper-ticket animation (PRD §7): a thermal-paper strip pushes out of the back slot, the
  * message prints line by line as it emerges, the strip droops under its own weight and lies
- * on whatever it touches, then tears off, stays, or flies away.
+ * on whatever it touches. The ticket then stays where it is until the next one (or clearTicket).
+ * While it prints, the camera closes in on the slot, then goes back to where it was.
  *
  * The strip's centreline is integrated on the CPU each frame (bending + curl + ground contact)
  * in the slot's vertical plane; the text is a canvas ink mask revealed by a shader.
  *
  * Orientation: the printer prints the message last line first, so the ticket reads upright
- * from behind the house while it hangs (and once it lies on the ground), header at the slot.
+ * from behind the house while it hangs, header at the slot.
  */
 
 export interface PrintApi {
@@ -37,7 +37,10 @@ const SLOT_X = L.body.x1 - (houseConfig.slot.x0 + houseConfig.slot.x1) / 2
 const SLOT_Y = houseConfig.slot.y0 + 1.5 // paper rides on the lower lip
 const WALL_Z = L.body.z0 // outer face of the back wall; "out" is -z
 
-type Phase = 'idle' | 'preroll' | 'feed' | 'hold' | 'end' | 'return' | 'done'
+type Phase = 'idle' | 'preroll' | 'feed' | 'hold' | 'return' | 'done'
+
+/** Close-up while printing: from behind, a little to the side, looking down at the slot. */
+const CLOSE_UP = { azimuth: (212 * Math.PI) / 180, polar: (66 * Math.PI) / 180 }
 
 interface Job {
   text: string
@@ -127,8 +130,6 @@ function createPaperMaterial() {
     uPrinted: { value: 0 } as IUniform<number>,
     uTexLen: { value: 1 } as IUniform<number>,
     uGrain: { value: 0.5 } as IUniform<number>,
-    uTear: { value: 0 } as IUniform<number>,
-    uRootD: { value: 0 } as IUniform<number>,
   }
   const m = new MeshStandardMaterial({ roughness: 0.62, metalness: 0, side: DoubleSide })
   m.defines = { USE_UV: '' }
@@ -143,8 +144,6 @@ function createPaperMaterial() {
         uniform float uPrinted;
         uniform float uTexLen;
         uniform float uGrain;
-        uniform float uTear;
-        uniform float uRootD;
         float pHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }`,
       )
       .replace(
@@ -152,11 +151,6 @@ function createPaperMaterial() {
         /* glsl */ `#include <color_fragment>
         {
           float d = vUv.y * uTexLen; // mm from the leading edge
-          // Torn edge at the slot end: a jagged line.
-          if (uTear > 0.5) {
-            float jag = abs(fract(vUv.x * 13.0) - 0.5) * 1.6 + pHash(vec2(floor(vUv.x * 40.0), 3.0)) * 0.7;
-            if (d > uRootD - jag) discard;
-          }
           float speck = pHash(floor(vec2(vUv.x * 580.0, d * 10.0)));
           float ink = 0.0;
           if (gl_FrontFacing && vUv.y <= 1.0) ink = 1.0 - texture2D(uInkMap, vec2(vUv.x, 1.0 - vUv.y)).r;
@@ -174,9 +168,6 @@ function createPaperMaterial() {
 /* ---------- Strip shape ---------- */
 
 const pts = new Float32Array((N + 1) * 2) // (u = out from the wall, v = height) per sample
-const xs = new Float32Array(N + 1) // sideways offset per sample (a torn ticket lands at an angle)
-const lieX = new Float32Array(N + 1)
-const LIE_ANGLE = 0.2 // rad
 
 /**
  * Hanging strip of length `len` (mm out of the wall) with its root at the slot.
@@ -187,7 +178,6 @@ function hangingShape(len: number, p: PaperParams, mode: SceneMode) {
   const k = 1.1e-5 / (0.18 + 1.6 * p.stiffness)
   // Paper can't fold sharply: the tightest bend it takes.
   const maxBend = ds / (5 + 25 * p.stiffness)
-  xs.fill(0)
   let u = 0
   let v = SLOT_Y
   let th = 0 // angle below horizontal
@@ -216,35 +206,13 @@ function hangingShape(len: number, p: PaperParams, mode: SceneMode) {
   }
 }
 
-/**
- * The same length lying on the ground behind the house, past the base, at a slight angle and a
- * little curled at both ends.
- */
-function lyingShape(len: number, p: PaperParams, mode: SceneMode, out: Float32Array) {
-  const start = WALL_Z + BASE.hz + 12
-  const ca = Math.cos(LIE_ANGLE)
-  const sa = Math.sin(LIE_ANGLE)
-  for (let i = 0; i <= N; i++) {
-    const s = (i / N) * len
-    const u = start + s * ca
-    lieX[i] = (s - len / 2) * sa
-    const g = Math.max(groundAt(SLOT_X, WALL_Z - u, mode), FLOOR_Y)
-    const t = s / Math.max(len, 1)
-    const lift = p.curl * 3.5 * (Math.pow(1 - t, 6) + Math.pow(t, 6))
-    out[i * 2] = u
-    out[i * 2 + 1] = g + 1.2 + lift
-  }
-}
-
 export function Paper({
-  env,
   mode,
   defaults,
   rigRef,
   apiRef,
   reducedMotion,
 }: {
-  env: EnvController
   mode: SceneMode
   defaults: PaperParams
   rigRef: { current: RigApi | null }
@@ -289,10 +257,8 @@ export function Paper({
     fed: 0, // mm out of the slot
     total: 0, // mm to feed
     lineH: 4,
-    camera: null as Spherical | null,
+    camera: null as CameraView | null,
     waiting: false, // camera move in progress
-    from: new Float32Array((N + 1) * 2),
-    to: new Float32Array((N + 1) * 2),
     visible: false,
     house: null as Object3D | null,
   })
@@ -333,7 +299,6 @@ export function Paper({
     mat.uni.uInkMap.value?.dispose()
     mat.uni.uInkMap.value = tex
     mat.uni.uTexLen.value = len
-    mat.uni.uTear.value = 0
     s.job = job
     s.total = len
     s.lineH = lineH
@@ -346,7 +311,12 @@ export function Paper({
     if (p.cameraFollow && rigRef.current) {
       s.camera = rigRef.current.save()
       s.waiting = true
-      rigRef.current.setShot('back-three-quarter', reducedMotion ? 0 : 1100).then(() => (s.waiting = false))
+      // Frame the slot and where the strip will hang (longer tickets reach further down).
+      const drop = Math.min(len * 0.75, SLOT_Y)
+      const half = { w: 52, h: Math.max(42, drop / 2 + 22) }
+      rigRef.current
+        .closeUp([SLOT_X, SLOT_Y - drop / 2 + 6, WALL_Z - 18], half, CLOSE_UP, reducedMotion ? 0 : 1300)
+        .then(() => (s.waiting = false))
     } else s.camera = null
   }
 
@@ -388,21 +358,8 @@ export function Paper({
         break
       }
       case 'hold':
-        if (s.t > (reducedMotion ? 0.2 : 0.7)) {
-          next(s, 'end')
-          if (p.endMode !== 'stay') {
-            s.from.set(pts)
-            if (p.endMode === 'tear') {
-              lyingShape(s.fed, p, mode, s.to)
-              mat.uni.uTear.value = 1
-            }
-          }
-        }
-        break
-      case 'end': {
-        const dur = p.endMode === 'tear' ? 0.9 : p.endMode === 'flyAway' ? 2.8 : 0
-        if (s.t >= dur / speed) {
-          if (p.endMode === 'flyAway') s.visible = false
+        // A moment to read it up close, then the camera goes back. The ticket stays.
+        if (s.t > (reducedMotion ? 0.4 : 1.6)) {
           next(s, 'return')
           if (s.camera && rigRef.current) {
             s.waiting = true
@@ -410,7 +367,6 @@ export function Paper({
           }
         }
         break
-      }
       case 'return':
         if (!s.waiting) {
           next(s, 'done')
@@ -422,37 +378,13 @@ export function Paper({
 
     // Shape for this frame.
     const len = Math.max(s.fed, 0.01)
-    if (s.phase === 'end' || s.phase === 'return' || s.phase === 'done') {
-      if (p.endMode === 'tear') {
-        const dur = 0.9 / speed
-        const k = s.phase === 'end' ? Math.min(s.t / dur, 1) : 1
-        const e = k * k
-        const bounce = k < 1 ? Math.sin(k * Math.PI) * 6 : 0
-        for (let i = 0; i <= N; i++) {
-          pts[i * 2] = s.from[i * 2] + (s.to[i * 2] - s.from[i * 2]) * e
-          pts[i * 2 + 1] = s.from[i * 2 + 1] + (s.to[i * 2 + 1] - s.from[i * 2 + 1]) * e + bounce * (1 - e)
-          xs[i] = lieX[i] * e
-        }
-      } else if (p.endMode === 'stay') hangingShape(len, p, mode)
-    } else hangingShape(len, p, mode)
-
+    hangingShape(len, p, mode)
     writeStrip(geo, len, p.paperWidth, s.total)
-    m.position.set(0, 0, 0)
-    m.rotation.set(0, 0, 0)
-    if (p.endMode === 'flyAway' && (s.phase === 'end' || s.phase === 'return')) {
-      // Flutters off with the wind: drifts, lifts, tumbles and ripples.
-      const t = s.phase === 'end' ? s.t * speed : 3
-      const w = 0.5 + env.ch.wind
-      m.position.set(t * t * 18 * w + t * 25, t * 38 + Math.sin(t * 4) * 6, -t * 30)
-      m.rotation.set(Math.sin(t * 3) * 0.3, t * 0.7, Math.sin(t * 2.3) * 0.4)
-      rippleStrip(geo, t)
-    }
 
     mat.m.color.set(p.paperColor)
     mat.uni.uInk.value.set(p.inkColor)
     mat.uni.uGrain.value = p.grain
     mat.uni.uPrinted.value = s.fed + 0.5
-    mat.uni.uRootD.value = len
   })
 
   return <mesh ref={mesh} geometry={geo} material={mat.m} castShadow receiveShadow visible={false} frustumCulled={false} renderOrder={2} />
@@ -482,8 +414,8 @@ function writeStrip(g: BufferGeometry, len: number, width: number, texLen: numbe
     const z = WALL_Z - u
     const d = len - (i / N) * len // mm from the leading edge
     // Reading side up; text runs from the leading edge back to the slot.
-    pos.setXYZ(i * 2, SLOT_X + xs[i] + hw, v, z)
-    pos.setXYZ(i * 2 + 1, SLOT_X + xs[i] - hw, v, z)
+    pos.setXYZ(i * 2, SLOT_X + hw, v, z)
+    pos.setXYZ(i * 2 + 1, SLOT_X - hw, v, z)
     nor.setXYZ(i * 2, 0, du, dv)
     nor.setXYZ(i * 2 + 1, 0, du, dv)
     uv.setXY(i * 2, 0, d / texLen)
@@ -492,14 +424,4 @@ function writeStrip(g: BufferGeometry, len: number, width: number, texLen: numbe
   pos.needsUpdate = true
   nor.needsUpdate = true
   uv.needsUpdate = true
-}
-
-function rippleStrip(g: BufferGeometry, t: number) {
-  const pos = g.getAttribute('position') as BufferAttribute
-  for (let i = 0; i <= N; i++) {
-    const w = Math.sin(i * 0.12 - t * 9) * 5 * Math.min(t, 1)
-    pos.setY(i * 2, pos.getY(i * 2) + w)
-    pos.setY(i * 2 + 1, pos.getY(i * 2 + 1) + w)
-  }
-  pos.needsUpdate = true
 }

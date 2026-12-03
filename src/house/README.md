@@ -13,8 +13,9 @@ house.current?.setCameraShot('back-three-quarter')
 // Time and weather: omit both for live Vaugneray (clock + Open-Meteo), or set them.
 <HouseScene time={21.5} weather={{ type: 'rain', intensity: 0.7, wind: 5 }} />
 
-// Paper ticket out of the back slot (PRD §7). Resolves when the animation (and camera return) ends.
-await house.current?.printMessage('Bonjour Mamie !', { endMode: 'tear' })
+// Paper ticket out of the back slot (PRD §7): the camera closes in while it prints, then goes
+// back; the ticket stays hanging until the next one. Resolves once the camera is back.
+await house.current?.printMessage('Bonjour Mamie !')
 house.current?.setPrintPaused(true)
 house.current?.clearTicket()
 <HouseScene paper={{ feedSpeed: 30, stepped: false }} /> // defaults for every print

@@ -86,7 +86,7 @@ export default function HouseCanvas({
         {mode === 'diorama' && <Diorama env={env} detail={settings.woodDetail} budget={settings.diorama} />}
         <Clouds env={env} mode={mode} />
         <Precipitation env={env} mode={mode} budget={settings.precip} />
-        <Paper env={env} mode={mode} defaults={paperDefaults} rigRef={rigRef} apiRef={printRef} reducedMotion={reducedMotion} />
+        <Paper mode={mode} defaults={paperDefaults} rigRef={rigRef} apiRef={printRef} reducedMotion={reducedMotion} />
         {/* Elevations (debug) compare flat renders with the plans: no post there. */}
         {!elevation && <PostFX tier={settings} post={resolved.post} env={env} />}
         <CameraRig
