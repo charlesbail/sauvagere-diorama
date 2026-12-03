@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import dynamic from 'next/dynamic'
 import {
   HouseScene,
@@ -20,8 +20,18 @@ import {
   type WeatherType,
 } from '@/src/house'
 import { DEFAULT_ENV, WEATHER, type EnvState, type SharedState } from './state'
+import { getProps, setProps, usePropsState } from './props/store'
+import { lineupFrame } from './props/frames'
+import { EditorPanel } from './scenery/EditorPanel'
+import { useEditor } from './scenery/store'
 
-// Debug GUI (leva) — fetched only with ?debug, never part of the house module.
+// 3dgarden scenery test run (debug only): its own chunk, with GLTFLoader + DRACOLoader.
+// React.lazy (not next/dynamic): it renders inside the R3F canvas, where only three.js elements are allowed.
+const PropTestbed = lazy(() => import('./props/PropTestbed').then((m) => ({ default: m.PropTestbed })))
+// Layout editor, in-canvas half (camera, grid, gizmo). Same chunk rules as the test bed.
+const SceneryEditor = lazy(() => import('./scenery/SceneryEditor').then((m) => ({ default: m.SceneryEditor })))
+
+// Tuning GUI (leva): on by default in the sandbox (hide it with ?nodebug), never part of the house module.
 const DebugPanel = dynamic(() => import('./DebugPanel'), { ssr: false })
 
 const SHOTS: { id: CameraShot; label: string }[] = [
@@ -49,6 +59,8 @@ export function Demo() {
   const [playing, setPlaying] = useState(false)
   const [paper, setPaper] = useState<PaperParams | undefined>()
   const [fov, setFov] = useState(25)
+  const props = usePropsState()
+  const editor = useEditor()
 
   const shared = useMemo<SharedState>(
     () => ({ look, mode, roofOpen, quality, autoRotate, playing, env }),
@@ -92,12 +104,14 @@ export function Demo() {
       clearTicket: () => house.current?.clearTicket(),
       sun: (h: number) => sunPosition(dateAtLocalHours(h)),
     }
+    ;(window as unknown as { __props?: unknown }).__props = { get: getProps, set: setProps, frame: lineupFrame }
     return () => {
       delete w.__demo
+      delete (window as unknown as { __props?: unknown }).__props
     }
   }, [debug])
 
-  useEffect(() => setDebug(new URLSearchParams(window.location.search).has('debug')), [])
+  useEffect(() => setDebug(!new URLSearchParams(window.location.search).has('nodebug')), [])
 
   return (
     <main
@@ -117,6 +131,7 @@ export function Demo() {
       {mounted ? (
         <HouseScene
           ref={house}
+          debug={debug}
           look={look}
           overrides={overrides}
           roofOpen={roofOpen}
@@ -130,12 +145,26 @@ export function Demo() {
           autoRotate={autoRotate}
           onQualityChange={setTier}
           className="h-[62dvh] w-full rounded-3xl bg-[#E8E4DE] shadow-sm"
-        />
+          scenery={{ props: !(debug && props.enabled) }}
+        >
+          {debug && props.enabled && (
+            <Suspense fallback={null}>
+              <PropTestbed />
+            </Suspense>
+          )}
+          {debug && (props.enabled || editor.editing) && (
+            <Suspense fallback={null}>
+              <SceneryEditor />
+            </Suspense>
+          )}
+        </HouseScene>
       ) : (
         <div className="grid h-[62dvh] place-items-center rounded-3xl border border-dashed border-brand/30 text-sm opacity-60">
           Scene unmounted
         </div>
       )}
+
+      {debug && <EditorPanel />}
 
       <div className="flex flex-wrap gap-2">
         {SHOTS.map((s) => (
@@ -143,6 +172,9 @@ export function Demo() {
             {s.label}
           </button>
         ))}
+        <button className="btn" aria-pressed={autoRotate} onClick={() => setAutoRotate((v) => !v)}>
+          Auto-rotate
+        </button>
         <button className="btn" aria-pressed={roofOpen} onClick={() => setRoofOpen((v) => !v)}>
           {roofOpen ? 'Close roof' : 'Lift roof'}
         </button>
@@ -261,6 +293,9 @@ export function Demo() {
       <style>{`
         .btn { border-radius: 999px; background: #232B5D; color: #fff; padding: .5rem 1rem; font-size: .875rem; }
         .btn[aria-pressed="true"] { background: #F4A88A; color: #232B5D; }
+        .btn:disabled { opacity: .4; }
+        .btn-sm { padding: .25rem .7rem; font-size: .8rem; }
+        .btn-ghost { background: transparent; color: #232B5D; box-shadow: inset 0 0 0 1px #232B5D55; }
         .field { border-radius: .5rem; border: 1px solid #232B5D33; background: #fff; padding: .25rem .5rem; }
       `}</style>
     </main>

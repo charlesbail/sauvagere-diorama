@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Leva, button, folder, monitor, useControls } from 'leva'
 import {
   DEFAULT_PAPER,
@@ -13,12 +13,16 @@ import {
   type PaperParams,
   type QualityTier,
 } from '@/src/house'
+import { DEFAULT_SHORE, setShore, type ShoreParams } from '@/src/house/scene/env/ground'
 import { WEATHER, type SharedState } from './state'
+import savedPreset from './debug-preset.json'
+import { PropsPanel } from './props/PropsPanel'
 
 /*
  * Debug GUI (PRD §8.3), loaded only with ?debug and never part of the house module.
  * Every value lives in one flat leva store, so a preset is simply that store as JSON:
- * copy / download / import / paste, auto-saved to localStorage.
+ * copy / download / import / paste, auto-saved to localStorage. Save (title bar) writes it to
+ * src/demo/debug-preset.json, which then serves as the defaults (dev only).
  */
 
 const STORAGE_KEY = 'sauvagere.debug.preset.v1'
@@ -175,6 +179,24 @@ function overridesFrom(v: Flat): LookOverrides {
   }
 }
 
+/** Beach and lagoon (diorama): panel keys → shore params. */
+const SHORE_KEYS: Record<keyof ShoreParams, string> = {
+  band: 'shoreBand',
+  height: 'shoreHeight',
+  curve: 'shoreCurve',
+  grassFrom: 'grassFrom',
+  grassTo: 'grassTo',
+  grass: 'grassColor',
+  sand: 'sandColor',
+  wetSand: 'wetSandColor',
+  shallow: 'shallowColor',
+  lagoon: 'lagoonColor',
+  deep: 'deepColor',
+  shallowWidth: 'shallowWidth',
+}
+const shoreFlat = (p: ShoreParams): Flat => Object.fromEntries(Object.entries(SHORE_KEYS).map(([k, flat]) => [flat, p[k as keyof ShoreParams]]))
+const shoreFrom = (v: Flat) => Object.fromEntries(Object.entries(SHORE_KEYS).map(([k, flat]) => [k, v[flat]])) as unknown as ShoreParams
+
 const same = (a: unknown, b: unknown) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) < 1e-6 : a === b)
 
 export interface DebugPanelProps {
@@ -192,6 +214,9 @@ export default function DebugPanel({ house, shared, setShared, tier, onOverrides
   const live = useRef({ v: {} as Flat, shared, paused: false })
   live.current.shared = shared
   const importing = useRef(false)
+  // Keys the page just pushed into the panel: never sent back (the panel may snap them to its
+  // slider step, and echoing that while the page keeps moving would ping-pong forever).
+  const fromApp = useRef(new Set<string>())
   const setRef = useRef<(v: Flat) => void>(() => {})
 
   const r = (value: number, min: number, max: number, step = 0.01) => ({ value, min, max, step })
@@ -213,7 +238,7 @@ export default function DebugPanel({ house, shared, setShared, tier, onOverrides
       blue: initialLook.blue,
       white: initialLook.white,
       exposure: r(initialLook.exposure, 0.4, 2),
-    }),
+    }, { collapsed: true }),
     Materials: folder(
       {
         grainColor: initialLook.grainColor,
@@ -243,7 +268,7 @@ export default function DebugPanel({ house, shared, setShared, tier, onOverrides
     Time: folder(
       {
         liveTime: { value: s0.liveTime as boolean, label: 'live clock' },
-        time: r(s0.time as number, 0, 24, 0.25),
+        time: r(s0.time as number, 0, 24, 0.01),
         dayCycle: { value: s0.dayCycle as boolean, label: 'play 24 h' },
       },
       { collapsed: true },
@@ -259,7 +284,28 @@ export default function DebugPanel({ house, shared, setShared, tier, onOverrides
       },
       { collapsed: true },
     ),
-    Environment: folder({ mode: { value: shared.mode, options: ['diorama', 'studio'] } }, { collapsed: true }),
+    Environment: folder(
+      {
+        mode: { value: shared.mode, options: ['diorama', 'studio'] },
+        Beach: folder({
+          shoreBand: { ...r(DEFAULT_SHORE.band, 20, 200, 1), label: 'slope width' },
+          shoreHeight: { ...r(DEFAULT_SHORE.height, 2, 40, 0.5), label: 'height' },
+          shoreCurve: { ...r(DEFAULT_SHORE.curve, 1, 5, 0.05), label: 'slope curve', hint: '1 = straight ramp, higher = flatter top, steeper at the water' },
+          grassFrom: { ...r(DEFAULT_SHORE.grassFrom, 0, 1, 0.01), label: 'grass from' },
+          grassTo: { ...r(DEFAULT_SHORE.grassTo, 0, 1, 0.01), label: 'grass to' },
+          grassColor: { value: DEFAULT_SHORE.grass, label: 'grass' },
+          sandColor: { value: DEFAULT_SHORE.sand, label: 'sand' },
+          wetSandColor: { value: DEFAULT_SHORE.wetSand, label: 'wet sand' },
+        }),
+        Water: folder({
+          shallowColor: { value: DEFAULT_SHORE.shallow, label: 'shallow' },
+          lagoonColor: { value: DEFAULT_SHORE.lagoon, label: 'lagoon' },
+          deepColor: { value: DEFAULT_SHORE.deep, label: 'deep' },
+          shallowWidth: { ...r(DEFAULT_SHORE.shallowWidth, 20, 400, 5), label: 'shallow width' },
+        }),
+      },
+      { collapsed: true },
+    ),
     'Post FX': folder(
       {
         ao: initialLook.ao,
@@ -313,7 +359,7 @@ export default function DebugPanel({ house, shared, setShared, tier, onOverrides
       inkColor: DEFAULT_PAPER.inkColor,
       fontSize: r(DEFAULT_PAPER.fontSize, 2, 6, 0.1),
       paperGrain: { ...r(DEFAULT_PAPER.grain, 0, 1), label: 'grain' },
-    }),
+    }, { collapsed: true }),
     Roof: folder({ roofOpen: { value: s0.roofOpen as boolean, label: 'lifted' } }, { collapsed: true }),
     Performance: folder(
       {
@@ -353,11 +399,15 @@ export default function DebugPanel({ house, shared, setShared, tier, onOverrides
     else window.alert('Not a La Sauvagère preset.')
   }
 
-  // Restore the auto-saved preset once.
+  // Restore the auto-saved tuning once (look, materials, post FX, paper, FOV). Time, weather,
+  // mode and roof start from the page defaults; imported presets still set them.
   useEffect(() => {
     const saved = localStorage.getItem(STORAGE_KEY)
-    const values = saved && parsePreset(saved)
-    if (values) applyValues({ ...values, dayCycle: false })
+    // Repo preset first, then this browser's auto-save on top.
+    const values = { ...(parsePreset(JSON.stringify(savedPreset)) ?? {}), ...((saved && parsePreset(saved)) || {}) }
+    for (const k of SHARED_KEYS) if (k !== 'look') delete values[k]
+    if (!Object.keys(values).length) return
+    applyValues(values)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -382,12 +432,15 @@ export default function DebugPanel({ house, shared, setShared, tier, onOverrides
     if (JSON.stringify(o) !== sent.o) onOverrides(o)
     if (JSON.stringify(p) !== sent.p) onPaper(p)
     if (cur.fov !== sent.fov) onFov(cur.fov as number)
+    setShore(shoreFrom(cur))
     last.current = { o: JSON.stringify(o), p: JSON.stringify(p), fov: cur.fov as number }
     // Only keys that changed in the panel go back: echoing the whole store could undo a change
     // the page made a moment ago that the panel hasn't caught up with yet.
     const s = live.current.shared
     const flat = sharedToFlat(s)
-    const changed = was ? SHARED_KEYS.filter((k) => !same(cur[k], was[k]) && !same(cur[k], flat[k])) : []
+    const echoes = fromApp.current
+    fromApp.current = new Set()
+    const changed = was ? SHARED_KEYS.filter((k) => !echoes.has(k) && !same(cur[k], was[k]) && !same(cur[k], flat[k])) : []
     if (changed.length) setShared(flatToShared({ ...flat, ...Object.fromEntries(changed.map((k) => [k, cur[k]])) }, s))
     const t = setTimeout(() => localStorage.setItem(STORAGE_KEY, presetJson(cur)), 300)
     return () => clearTimeout(t)
@@ -406,24 +459,92 @@ export default function DebugPanel({ house, shared, setShared, tier, onOverrides
         importing.current = true
         Object.assign(diff, lookValues(diff.look as LookName))
       }
+      Object.keys(diff).forEach((k) => fromApp.current.add(k))
       setRef.current(diff)
     }
   }, [shared])
 
-  return <Leva collapsed titleBar={{ title: tier ? `Debug · ${tier}` : 'Debug' }} />
+  // Save to the repo file; the dot shows tuning that differs from it.
+  const [fileJson, setFileJson] = useState(() => JSON.stringify(saveValues({ ...codeDefaults(), ...savedPreset.values })))
+  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
+  const curJson = JSON.stringify(saveValues(v as Flat))
+  const dirty = curJson !== fileJson
+  async function save() {
+    setSaveStatus('saving')
+    try {
+      const res = await fetch('/api/debug-preset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ values: JSON.parse(curJson) }) })
+      if (!res.ok) throw new Error((await res.json()).error)
+      setFileJson(curJson)
+      setSaveStatus('saved')
+      setTimeout(() => setSaveStatus((s) => (s === 'saved' ? 'idle' : s)), 1500)
+    } catch (e) {
+      console.warn('Debug preset not saved:', e)
+      setSaveStatus('error')
+    }
+  }
+  const title = (
+    <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+      <span>{tier ? `Tuning · ${tier}` : 'Tuning'}</span>
+      <button
+        type="button"
+        title="Write every tuning value to src/demo/debug-preset.json (the panel's defaults)"
+        // The title bar's drag captures the pointer, so the browser never fires `click` here:
+        // save on release instead (and on click only for the keyboard, detail 0).
+        onPointerDown={(e) => e.stopPropagation()}
+        onPointerUp={(e) => {
+          e.stopPropagation()
+          if (e.button === 0) void save()
+        }}
+        onClick={(e) => {
+          e.stopPropagation()
+          if (e.detail === 0) void save()
+        }}
+        disabled={saveStatus === 'saving'}
+        style={{
+          padding: '1px 8px',
+          borderRadius: 4,
+          border: 'none',
+          cursor: 'pointer',
+          fontSize: 11,
+          background: saveStatus === 'error' ? '#c0392b' : dirty ? '#007bff' : '#3a3d45',
+          color: 'white',
+        }}
+      >
+        {saveStatus === 'saving' ? 'Saving…' : saveStatus === 'saved' ? 'Saved' : saveStatus === 'error' ? 'Save failed' : dirty ? 'Save •' : 'Save'}
+      </button>
+    </span>
+  )
+
+  return (
+    <>
+      <PropsPanel />
+      <Leva collapsed titleBar={{ title }} />
+    </>
+  )
 }
 
 /* ---------- Presets ---------- */
 
-function defaults(): Flat {
+function codeDefaults(): Flat {
   return {
     ...lookValues('plans'),
     fov: DEFAULT_FOV,
     message: DEFAULT_MESSAGE,
+    ...shoreFlat(DEFAULT_SHORE),
     ...Object.fromEntries(Object.entries(DEFAULT_PAPER).map(([k, val]) => [k === 'grain' ? 'paperGrain' : k, val])),
   }
 }
-const ALL_KEYS = new Set([...Object.keys(defaults()), ...SHARED_KEYS, ...LOOK_KEYS])
+const ALL_KEYS = new Set([...Object.keys(codeDefaults()), ...SHARED_KEYS, ...LOOK_KEYS])
+/** Saved in the repo file: the tuning, not time / weather / mode (those follow the page). */
+const SAVE_KEYS = [...ALL_KEYS].filter((k) => k === 'look' || !SHARED_KEYS.includes(k))
+
+/** The code defaults with the repo preset on top. */
+function defaults(): Flat {
+  return { ...codeDefaults(), ...(parsePreset(JSON.stringify(savedPreset)) ?? {}) }
+}
+function saveValues(v: Flat): Flat {
+  return Object.fromEntries(SAVE_KEYS.filter((k) => k in v).map((k) => [k, v[k]]))
+}
 
 function presetJson(v: Flat) {
   const values: Flat = {}
@@ -436,7 +557,7 @@ function parsePreset(text: string): Flat | null {
   try {
     const data = JSON.parse(text) as { app?: string; values?: Flat }
     if (data.app !== 'sauvagere-diorama' || !data.values) return null
-    const ref = { ...defaults(), ...sharedToFlat({ look: 'plans', mode: 'diorama', roofOpen: false, quality: 'auto', autoRotate: false, playing: false, env: { manualTime: false, time: 0, manualWeather: false, type: 'clear', intensity: 0, wind: 0 } }) }
+    const ref = { ...codeDefaults(), ...sharedToFlat({ look: 'plans', mode: 'diorama', roofOpen: false, quality: 'auto', autoRotate: false, playing: false, env: { manualTime: false, time: 0, manualWeather: false, type: 'clear', intensity: 0, wind: 0 } }) }
     const out: Flat = {}
     for (const [k, val] of Object.entries(data.values)) if (k in ref && typeof val === typeof ref[k]) out[k] = val
     return out

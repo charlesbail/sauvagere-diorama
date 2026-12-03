@@ -1,0 +1,139 @@
+{
+  "source": "3dgarden.app (free library, licence https://www.3dgarden.app/licence)",
+  "scale": "1:50 (1 m = 20 units; house door 42 mm)",
+  "compression": "Draco; decoder served locally from /sandbox-props/draco/",
+  "note": "Nature models embed the same 512px atlas (~22 KB each): a merged GLB stores it once.",
+  "totals": {
+    "models": 7,
+    "triangles": 5445,
+    "bytes": 207836
+  },
+  "roles": {
+    "big-tree": [
+      {
+        "slug": "pack-tree-04",
+        "title": "Pack tree 04",
+        "file": "pack-tree-04.glb",
+        "colourway": "default",
+        "triangles": 1104,
+        "bytes": 28704,
+        "textureBytes": 22639,
+        "size_m": [
+          2.93,
+          4.137,
+          2.554
+        ],
+        "standOnGroundLift_m": 0
+      }
+    ],
+    "small-tree": [
+      {
+        "slug": "pine-05",
+        "title": "Pine 05",
+        "file": "pine-05.glb",
+        "colourway": "default",
+        "triangles": 527,
+        "bytes": 27520,
+        "textureBytes": 22639,
+        "size_m": [
+          1.433,
+          4.715,
+          1.435
+        ],
+        "standOnGroundLift_m": 0.004
+      }
+    ],
+    "bush": [
+      {
+        "slug": "pack-plant-04",
+        "title": "Pack plant 04",
+        "file": "pack-plant-04.glb",
+        "colourway": "default",
+        "triangles": 1320,
+        "bytes": 35324,
+        "textureBytes": 22639,
+        "size_m": [
+          1.858,
+          0.414,
+          1.102
+        ],
+        "standOnGroundLift_m": 0.081
+      }
+    ],
+    "grass": [
+      {
+        "slug": "grass-13",
+        "title": "Grass 13",
+        "file": "grass-13.glb",
+        "colourway": "default",
+        "triangles": 456,
+        "bytes": 26564,
+        "textureBytes": 22639,
+        "size_m": [
+          0.617,
+          0.265,
+          0.631
+        ],
+        "standOnGroundLift_m": 0.025
+      }
+    ],
+    "flowers": [
+      {
+        "slug": "flower-01",
+        "title": "Flower 01",
+        "file": "flower-01.glb",
+        "colourway": "default",
+        "triangles": 1444,
+        "bytes": 37984,
+        "textureBytes": 22639,
+        "size_m": [
+          0.895,
+          0.367,
+          0.796
+        ],
+        "standOnGroundLift_m": 0
+      }
+    ],
+    "rock": [
+      {
+        "slug": "rock-04",
+        "title": "Rock 04",
+        "file": "rock-04.glb",
+        "colourway": "default",
+        "triangles": 346,
+        "bytes": 25964,
+        "textureBytes": 22639,
+        "size_m": [
+          1.95,
+          1.641,
+          1.713
+        ],
+        "standOnGroundLift_m": 0.024
+      }
+    ],
+    "extra": [
+      {
+        "slug": "tree-trunk",
+        "title": "Tree trunk (stump)",
+        "file": "tree-trunk.glb",
+        "colourway": "default",
+        "triangles": 248,
+        "bytes": 25776,
+        "textureBytes": 22639,
+        "size_m": [
+          0.85,
+          0.635,
+          0.814
+        ],
+        "standOnGroundLift_m": 0.026
+      }
+    ]
+  },
+  "picked": {
+    "date": "2026-12-03",
+    "material": "recoloured",
+    "treeScale": 1.55,
+    "groundScale": 1.45,
+    "note": "Picked in the debug panel; unused candidates deleted."
+  }
+}

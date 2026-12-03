@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { LookName, LookOverrides } from './config/looks'
 import type { Conditions, SceneMode, Weather, WeatherType } from './config/environment'
 import type { PaperParams, PrintOptions } from './config/paper'
@@ -46,6 +47,15 @@ export interface HouseSceneProps {
   onReady?: () => void
   /** Called when the effective quality tier changes (auto pick or downgrade). */
   onQualityChange?: (tier: QualityTier) => void
+  /** Diorama scenery options. `props: false` hides the built-in trees, rocks, bushes, grass and flowers (the island stays). */
+  scenery?: SceneryOptions
+  /** Extra three.js content rendered inside the canvas (R3F elements); `useSceneEnv()` gives it the scene's environment. */
+  children?: ReactNode
+}
+
+export interface SceneryOptions {
+  /** Built-in procedural props on the island. Default true. */
+  props?: boolean
 }
 
 /** Imperative actions (one-shot), reached through `ref`. Continuous state goes through props. */

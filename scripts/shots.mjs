@@ -447,6 +447,101 @@ if (what === 'all' || what === 'life') {
   await ctx.close()
 }
 
+/* ---------- Scenery M1: 3dgarden prop candidates (sandbox test bed) ---------- */
+// OUT=reports/scenery-m1 node scripts/shots.mjs props
+const ROLES = ['big-tree', 'small-tree', 'bush', 'grass', 'flowers', 'rock', 'extra']
+const propsReady = (page) =>
+  page.waitForFunction(() => (window.__house.scene.getObjectByName('prop-testbed')?.children.length ?? 0) > 0, null, { timeout: 30000 })
+const setProps = async (page, p, wait = 900) => {
+  await page.evaluate((p) => window.__props.set(p), p)
+  await page.waitForTimeout(wait)
+}
+const frameRow = async (page, role, polar) => {
+  await page.evaluate(
+    async ([role, polar]) => {
+      const f = window.__props.frame(role)
+      // An eased move: a 0 ms jump gets clamped by the orbit controls' min distance.
+      await window.__house.closeUp(f.point, f.half, { azimuth: role === 'all' ? -0.35 : 0, polar }, 500)
+    },
+    [role, polar],
+  )
+  await page.waitForTimeout(500)
+}
+/** Triangles and draw calls of the test bed as drawn (instances included). */
+const propStats = (page) =>
+  page.evaluate(() => {
+    const g = window.__house.scene.getObjectByName('prop-testbed')
+    let tris = 0
+    let draws = 0
+    g?.traverse((o) => {
+      if (!o.isMesh) return
+      const geo = o.geometry
+      const n = (geo.index ? geo.index.count : geo.attributes.position.count) / 3
+      tris += n * (o.isInstancedMesh ? o.count : 1)
+      draws++
+    })
+    return { triangles: tris, drawCalls: draws }
+  })
+
+if (what === 'props' || what === 'props-lineups') {
+  const { ctx, page } = await open({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 }, 'diorama')
+  await setEnv(page, DAY)
+  await setProps(page, { enabled: true, lineup: 'off', material: 'original' }, 300)
+  await propsReady(page)
+  results.props = { sets: {} }
+  for (const role of ROLES) {
+    const polar = role === 'big-tree' || role === 'small-tree' ? 1.36 : 1.25
+    for (const material of ['original', 'recoloured']) {
+      await setProps(page, { lineup: role, material })
+      await frameRow(page, role, polar)
+      await card(page).screenshot({ path: `${OUT}/lineup-${role}-${material}.png` })
+    }
+  }
+  if (what === 'props-lineups') {
+    await ctx.close()
+  } else {
+  for (const material of ['original', 'recoloured']) {
+    await setProps(page, { lineup: 'all', material })
+    await frameRow(page, 'all', 1.15)
+    await card(page).screenshot({ path: `${OUT}/lineup-all-${material}.png` })
+  }
+  // Sample set (first candidate per role) around the house.
+  for (const material of ['original', 'recoloured']) {
+    await setProps(page, { lineup: 'off', material })
+    for (const s of ['three-quarter', 'front', 'back-three-quarter', 'top']) {
+      await shot(page, s)
+      await card(page).screenshot({ path: `${OUT}/set-${s}-${material}.png` })
+    }
+    results.props.sets[material] = await propStats(page)
+  }
+  await setProps(page, { enabled: false })
+  await shot(page, 'three-quarter')
+  await card(page).screenshot({ path: `${OUT}/before-procedural-props.png` })
+  await ctx.close()
+
+  // FPS on a phone (Pixel 7, CPU 4x, auto tier), rotating: built-in props vs 3dgarden set.
+  results.props.fps = {}
+  for (const material of ['procedural', 'original', 'recoloured']) {
+    const { ctx, page } = await open({ ...devices['Pixel 7'] }, 'diorama')
+    const cdp = await ctx.newCDPSession(page)
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
+    await setEnv(page, DAY, 4000)
+    if (material !== 'procedural') {
+      await setProps(page, { enabled: true, lineup: 'off', material }, 300)
+      await propsReady(page)
+      await page.waitForTimeout(1500)
+    }
+    await rotate(page, true)
+    await page.waitForTimeout(800)
+    const rotating = await measure(page, 5000)
+    await rotate(page, false)
+    const tier = await page.locator('text=/now: /').textContent().catch(() => '')
+    results.props.fps[material] = { rotatingFps: rotating, tier: tier?.trim() }
+    await ctx.close()
+  }
+  }
+}
+
 await browser.close()
 results.consoleErrorsAndWarnings = errors
 writeFileSync(`${OUT}/results.json`, JSON.stringify(results, null, 2))

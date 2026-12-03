@@ -68,7 +68,9 @@ export function createWoodMaterial(shared: WoodUniforms, detail: 0 | 1): MeshSta
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${VERT_MAIN}`)
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${FRAG_PARS}`)
-      .replace('#include <map_fragment>', `${FRAG_COLOR}\n#include <map_fragment>`)
+      // Vertex colours first (three applies them after the map), so snow and wetness land on top.
+      .replace('#include <color_fragment>', '')
+      .replace('#include <map_fragment>', `#include <color_fragment>\n${FRAG_COLOR}\n#include <map_fragment>`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${FRAG_ROUGH}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${FRAG_NORMAL}`)
   }

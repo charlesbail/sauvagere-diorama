@@ -17,6 +17,7 @@ import { Stage } from './env/Stage'
 import { Clouds } from './env/Clouds'
 import { Precipitation } from './env/Precipitation'
 import { Diorama } from './env/Diorama'
+import { SceneEnvContext } from './env/context'
 import { Paper, type PrintApi } from './Paper'
 import { DEFAULT_PAPER } from '../config/paper'
 
@@ -49,6 +50,8 @@ export default function HouseCanvas({
   rigRef,
   printRef,
   invalidateRef,
+  scenery,
+  children,
 }: HouseCanvasProps) {
   const wrap = useRef<HTMLDivElement>(null)
   const [container, setContainer] = useState<HTMLDivElement | null>(null)
@@ -65,6 +68,7 @@ export default function HouseCanvas({
   const resolved = useMemo(() => resolveLook(look, overrides), [look, overrides])
   // One environment controller per canvas; its uniforms are shared by every wood material.
   const env = useMemo(() => new EnvController(createWoodUniforms()), [])
+  const sceneEnv = useMemo(() => ({ env, detail: settings.woodDetail, tier: settings }), [env, settings])
   const paperDefaults = useMemo(() => ({ ...DEFAULT_PAPER, ...paper }), [paper])
 
   useEffect(() => setContainer(wrap.current), [])
@@ -83,7 +87,8 @@ export default function HouseCanvas({
         <EnvDriver env={env} conditions={conditions} background={resolved.background} mode={mode} reducedMotion={reducedMotion} ambientFps={settings.ambientFps} />
         <Stage env={env} tier={settings} detail={settings.woodDetail} mode={mode} />
         <House look={resolved} roofOpen={roofOpen} reducedMotion={reducedMotion} detail={settings.woodDetail} uniforms={env.uniforms} env={env} />
-        {mode === 'diorama' && <Diorama env={env} detail={settings.woodDetail} budget={settings.diorama} />}
+        {mode === 'diorama' && <Diorama env={env} detail={settings.woodDetail} budget={settings.diorama} props={scenery?.props !== false} />}
+        {children && <SceneEnvContext.Provider value={sceneEnv}>{children}</SceneEnvContext.Provider>}
         <Clouds env={env} mode={mode} />
         <Precipitation env={env} mode={mode} budget={settings.precip} />
         <Paper mode={mode} defaults={paperDefaults} rigRef={rigRef} apiRef={printRef} reducedMotion={reducedMotion} />
@@ -245,6 +250,7 @@ function Runtime({ visible, onReady, onContextLost, invalidateRef, onSlow, debug
       },
       setElevation,
       setShot: (s: CameraShot, ms?: number) => rigRef.current?.setShot(s, ms),
+      closeUp: (...a: Parameters<RigApi['closeUp']>) => rigRef.current?.closeUp(...a),
       env,
       get paper() {
         return printRef.current?.state()

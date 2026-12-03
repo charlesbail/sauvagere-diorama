@@ -2,7 +2,7 @@
 // Needs `ANALYZE=1 next build` first (writes .next/analyze/client.json).
 import { readFileSync } from 'node:fs'
 
-const report = JSON.parse(readFileSync('.next/analyze/client.json', 'utf8'))
+const report = JSON.parse(readFileSync(`${process.env.NEXT_DIST_DIR || '.next'}/analyze/client.json`, 'utf8'))
 const kb = (b) => (b / 1024).toFixed(1) + ' KB'
 
 const isInitial = (c) => c.isInitialByEntrypoint && Object.keys(c.isInitialByEntrypoint).length > 0

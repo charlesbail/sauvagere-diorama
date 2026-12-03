@@ -8,7 +8,7 @@
  *   await house.current?.printMessage('Bonjour !')
  */
 export { HouseScene } from './HouseScene'
-export type { CameraShot, Conditions, HouseHandle, HouseSceneProps, LookName, LookOverrides, PaperParams, PrintOptions, QualitySetting, QualityTier, SceneMode, Weather, WeatherType } from './types'
+export type { CameraShot, Conditions, HouseHandle, HouseSceneProps, LookName, LookOverrides, PaperParams, PrintOptions, QualitySetting, QualityTier, SceneMode, SceneryOptions, Weather, WeatherType } from './types'
 export { PLACE, dateAtLocalHours, localHours, sunPosition, weatherFromOpenMeteo } from './config/environment'
 export { fetchLiveWeather, useLiveConditions } from './live'
 export { houseConfig } from './config/houseConfig'
