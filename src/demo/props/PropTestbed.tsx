@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { DoubleSide, InstancedMesh, MathUtils, MeshStandardMaterial, Object3D, type BufferGeometry, type Material } from 'three'
 import { useThree, type ThreeEvent } from '@react-three/fiber'
 import { useSceneEnv } from '@/src/house/scene/env/context'
-import { BASE, FLOOR_Y } from '@/src/house/scene/env/ground'
+import { BASE, heightAt } from '@/src/house/scene/env/ground'
 import { createWoodMaterial, setFinish } from '@/src/house/scene/woodMaterial'
 import { setWood } from '@/src/house/scene/geometry'
 import { bakePaletteColors } from './recolour'
@@ -117,7 +117,7 @@ export function PropTestbed() {
       {lineup.map(({ role, slug, x, z, s }) => {
         const { geometry, material } = look(slug)
         return (
-          <mesh key={slug} geometry={geometry} material={material} position={[x, FLOOR_Y, z]} scale={s} castShadow={CASTS.includes(role)} receiveShadow />
+          <mesh key={slug} geometry={geometry} material={material} position={[x, heightAt(x, z), z]} scale={s} castShadow={CASTS.includes(role)} receiveShadow />
         )
       })}
     </group>
@@ -142,7 +142,7 @@ function ModelInstances({ geometry, material, props, casts }: { geometry: Buffer
 
   useLayoutEffect(() => {
     props.forEach((p, i) => {
-      tmp.position.set(p.x, FLOOR_Y, p.z)
+      tmp.position.set(p.x, heightAt(p.x, p.z), p.z)
       tmp.rotation.set(0, MathUtils.degToRad(p.rot), 0)
       tmp.scale.setScalar(p.scale)
       tmp.updateMatrix()

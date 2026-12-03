@@ -5,7 +5,7 @@ import { Box3, BoxGeometry, CanvasTexture, DoubleSide, EdgesGeometry, MathUtils,
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { Html, TransformControls } from '@react-three/drei'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
-import { FLOOR_Y, insideIsland } from '@/src/house/scene/env/ground'
+import { FLOOR_Y, heightAt, insideIsland } from '@/src/house/scene/env/ground'
 import { loadMerged, type Loaded } from '../props/models'
 import { CELL, COLS, GRID, ROWS, type SceneryProp } from './format'
 import { addProp, beginDrag, dragTo, editorStore, endDrag, getEditor, setEditor, useEditor } from './store'
@@ -251,7 +251,7 @@ function Selection({ models }: { models: Map<string, Loaded> }) {
   // Store → proxy (not while dragging: the gizmo drives it then).
   useLayoutEffect(() => {
     if (!prop || s.dragging) return
-    proxy.position.set(prop.x, FLOOR_Y, prop.z)
+    proxy.position.set(prop.x, heightAt(prop.x, prop.z), prop.z)
     proxy.rotation.set(0, MathUtils.degToRad(prop.rot), 0)
     proxy.scale.setScalar(prop.scale)
     proxy.updateMatrixWorld()
@@ -275,7 +275,7 @@ function Selection({ models }: { models: Map<string, Loaded> }) {
     const st = getEditor()
     if (!st.dragging || !st.selected) return
     if (st.mode === 'translate') {
-      proxy.position.y = FLOOR_Y
+      proxy.position.y = heightAt(proxy.position.x, proxy.position.z)
       dragTo(st.selected, { x: proxy.position.x, z: proxy.position.z })
     } else if (st.mode === 'scale') {
       // Uniform: follow whichever axis moved the most.
@@ -292,7 +292,7 @@ function Selection({ models }: { models: Map<string, Loaded> }) {
     <>
       <primitive object={proxy} />
       {box && (
-        <group position={[prop.x, FLOOR_Y, prop.z]} rotation-y={MathUtils.degToRad(prop.rot)} scale={prop.scale}>
+        <group position={[prop.x, heightAt(prop.x, prop.z), prop.z]} rotation-y={MathUtils.degToRad(prop.rot)} scale={prop.scale}>
           <lineSegments geometry={box.edges} position={box.centre} renderOrder={5} raycast={() => null}>
             <lineBasicMaterial color="#ff5a36" depthTest={false} transparent toneMapped={false} fog={false} />
           </lineSegments>
@@ -335,7 +335,7 @@ function RotateRing({ prop, radius, snap }: { prop: SceneryProp; radius: number;
 
   return (
     <mesh
-      position={[prop.x, FLOOR_Y + 1, prop.z]}
+      position={[prop.x, heightAt(prop.x, prop.z) + 1, prop.z]}
       rotation-x={-Math.PI / 2}
       renderOrder={6}
       onPointerOver={() => setHover(true)}

@@ -5,33 +5,31 @@ import {
   CylinderGeometry,
   DodecahedronGeometry,
   DoubleSide,
-  ExtrudeGeometry,
   Float32BufferAttribute,
   IcosahedronGeometry,
   InstancedMesh,
+  MathUtils,
   MeshStandardMaterial,
   Object3D,
   PlaneGeometry,
-  Shape,
   SphereGeometry,
 } from 'three'
-import type { BufferGeometry, Group, IUniform } from 'three'
+import { BufferGeometry } from 'three'
+import type { Group, IUniform } from 'three'
 import { useFrame } from '@react-three/fiber'
 import { houseConfig } from '../../config/houseConfig'
 import { palette } from '../../config/looks'
 import { createWoodMaterial, setFinish, type WoodUniforms } from '../woodMaterial'
 import { setWood } from '../geometry'
 import type { EnvController } from './controller'
-import { BASE, FLOOR_Y, ISLAND, L, insideIsland, onBase, rng } from './ground'
+import { BASE, FLOOR_Y, L, SHORE_BAND, WATER_Y, heightAt, insideIsland, onBase, rng, shoreProfile, shoreRadius } from './ground'
 
 /*
  * Diorama mode (PRD §6.1, plus the new art-direction references): the house sits on a small
- * painted-plywood island floating in a soft gradient, with a few simple props in the same
+ * soft sandy island in a turquoise lagoon, with a few simple props in the same
  * painted-wood language as the house: low-poly cone and lollipop trees, rocks, a stepping-stone
  * path, flowers, and short instanced grass that sways with the wind.
  */
-
-const ISLAND_DEPTH = 30
 
 /** Grass blades and flowers per quality tier. */
 export interface DioramaBudget {
@@ -75,16 +73,101 @@ const DOOR_X = (() => {
 })()
 const STONES = [0, 1, 2, 3].map((i) => ({ x: DOOR_X + Math.sin(i * 1.3) * 6, z: BASE.hz + 22 + i * 30, r: 11 - i * 0.6 }))
 
+/*
+ * The island ground: a polar mesh around the origin, flat on top and easing down over the
+ * beach band into the water (no vertical edge). Vertex colours blend grass → sand → wet sand.
+ */
+const SEG = 192
+const TOP_RINGS = [0.35, 0.7]
+const BAND_STEPS = 30
+const UNDERWATER = -0.45
+
+const GRASS = new Color('#8fa883')
+const SAND = new Color('#e6d3a8')
+const WET_SAND = new Color('#cdb88c')
+
+function shoreColor(s: number, out: Color) {
+  out.copy(SAND).lerp(GRASS, MathUtils.smoothstep(s, 0.3, 0.75))
+  return out.lerp(WET_SAND, 1 - MathUtils.smoothstep(s, -0.05, 0.12))
+}
+
 function islandGeometry(): BufferGeometry {
-  const shape = new Shape()
-  ISLAND.forEach(([x, z], i) => (i ? shape.lineTo(x, -z) : shape.moveTo(x, -z)))
-  shape.closePath()
-  const g = new ExtrudeGeometry(shape, { depth: ISLAND_DEPTH, bevelEnabled: true, bevelThickness: 3, bevelSize: 3, bevelSegments: 2, curveSegments: 1 })
-  g.rotateX(-Math.PI / 2) // extrusion axis → +y, shape y → -z
-  g.computeBoundingBox()
-  g.translate(0, FLOOR_Y - g.boundingBox!.max.y, 0)
-  // Plies stacked vertically on the edge; top cap painted, sides bare plywood.
-  return setWood(g, { grain: [1, 0, 0], seed: 0.33, ply: { axis: [0, 1, 0], offset: FLOOR_Y } })
+  const pos: number[] = [0, FLOOR_Y, 0]
+  const col: number[] = [GRASS.r, GRASS.g, GRASS.b]
+  const c = new Color()
+  // Ring list: fractions of the flat top, then beach steps (s = distance inside / band).
+  const rings: { top?: number; s?: number }[] = [...TOP_RINGS.map((top) => ({ top })), { top: 1 }]
+  for (let k = 1; k <= BAND_STEPS; k++) rings.push({ s: 1 - (k / BAND_STEPS) * (1 - UNDERWATER) })
+  for (const ring of rings) {
+    for (let j = 0; j < SEG; j++) {
+      const a = (j / SEG) * Math.PI * 2 - Math.PI
+      const R = shoreRadius(a)
+      const s = ring.s ?? 1
+      const r = ring.top !== undefined ? ring.top * (R - SHORE_BAND) : R - s * SHORE_BAND
+      const y = WATER_Y + (FLOOR_Y - WATER_Y) * shoreProfile(s)
+      pos.push(Math.cos(a) * r, y, Math.sin(a) * r)
+      shoreColor(s, c)
+      col.push(c.r, c.g, c.b)
+    }
+  }
+  const idx: number[] = []
+  for (let j = 0; j < SEG; j++) idx.push(0, 1 + ((j + 1) % SEG), 1 + j)
+  for (let k = 0; k < rings.length - 1; k++) {
+    const a0 = 1 + k * SEG
+    const b0 = a0 + SEG
+    for (let j = 0; j < SEG; j++) {
+      const j1 = (j + 1) % SEG
+      idx.push(a0 + j, a0 + j1, b0 + j, a0 + j1, b0 + j1, b0 + j)
+    }
+  }
+  const g = new BufferGeometry()
+  g.setAttribute('position', new Float32BufferAttribute(pos, 3))
+  g.setAttribute('color', new Float32BufferAttribute(col, 3))
+  g.setIndex(idx)
+  g.computeVertexNormals()
+  return g
+}
+
+/* Water: rings outward from under the beach, pale turquoise in the shallows, deeper further out. */
+const SHALLOW = new Color('#a6e6dc')
+const LAGOON = new Color('#5fcdc9')
+const DEEP = new Color('#3aa9bd')
+const WATER_RINGS = [-0.4 * SHORE_BAND, 0, 15, 40, 80, 140, 230, 380, 700]
+const WATER_FAR = 6000
+
+function waterGeometry(): BufferGeometry {
+  const pos: number[] = []
+  const col: number[] = []
+  const c = new Color()
+  const n = WATER_RINGS.length + 1
+  for (let k = 0; k < n; k++) {
+    const d = WATER_RINGS[k] ?? WATER_FAR
+    if (d < 140) c.copy(SHALLOW).lerp(LAGOON, MathUtils.smoothstep(d, 0, 140))
+    else c.copy(LAGOON).lerp(DEEP, MathUtils.smoothstep(d, 140, 700))
+    for (let j = 0; j < SEG; j++) {
+      const a = (j / SEG) * Math.PI * 2 - Math.PI
+      const r = k < WATER_RINGS.length ? shoreRadius(a) + d : WATER_FAR
+      pos.push(Math.cos(a) * r, WATER_Y, Math.sin(a) * r)
+      col.push(c.r, c.g, c.b)
+    }
+  }
+  const idx: number[] = []
+  for (let k = 0; k < n - 1; k++) {
+    const a0 = k * SEG
+    const b0 = a0 + SEG
+    for (let j = 0; j < SEG; j++) {
+      const j1 = (j + 1) % SEG
+      idx.push(a0 + j, a0 + j1, b0 + j, a0 + j1, b0 + j1, b0 + j)
+    }
+  }
+  const g = new BufferGeometry()
+  g.setAttribute('position', new Float32BufferAttribute(pos, 3))
+  g.setAttribute('color', new Float32BufferAttribute(col, 3))
+  const normals = new Float32Array(pos.length)
+  for (let i = 1; i < normals.length; i += 3) normals[i] = 1
+  g.setAttribute('normal', new Float32BufferAttribute(normals, 3))
+  g.setIndex(idx)
+  return g
 }
 
 /** Instanced grass with a wind sway in the vertex shader (lit like the ground). */
@@ -163,9 +246,15 @@ export function Diorama({ env, detail, budget, props = true }: { env: EnvControl
       setFinish(m, 'bare')
       return m
     }
+    // Ground: plain colour (no grain), still wet / snowy with the weather.
+    const ground = createWoodMaterial(uniforms, detail)
+    ground.vertexColors = true
+    ground.roughness = 0.95
+    setFinish(ground, 'plastic')
+    const water = new MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0 })
     const mats = {
-      top: paint('#8fa883', 0.92),
-      side: bare(palette.wood),
+      ground,
+      water,
       trunk: bare('#c9a27a'),
       rock: paint('#b9b1a5', 0.9),
       stone: paint('#efe6d8', 0.9),
@@ -173,6 +262,7 @@ export function Diorama({ env, detail, budget, props = true }: { env: EnvControl
     }
     const geos = {
       island: islandGeometry(),
+      water: waterGeometry(),
       cone: setWood(new ConeGeometry(1, 1, 7, 1).translate(0, 0.5, 0), { grain: [0, 1, 0] }),
       lolly: setWood(new IcosahedronGeometry(1, 2), { grain: [0, 1, 0] }),
       trunk: setWood(new CylinderGeometry(1, 1.15, 1, 7).translate(0, 0.5, 0), { grain: [0, 1, 0] }),
@@ -200,7 +290,9 @@ export function Diorama({ env, detail, budget, props = true }: { env: EnvControl
       for (let j = 0; j < k && n < budget.grass; j++) {
         const a = r() * Math.PI * 2
         const d = r() * 5
-        o.position.set(cx + Math.cos(a) * d, FLOOR_Y, cz + Math.sin(a) * d)
+        const gx = cx + Math.cos(a) * d
+        const gz = cz + Math.sin(a) * d
+        o.position.set(gx, heightAt(gx, gz), gz)
         o.rotation.set((r() - 0.5) * 0.5, r() * Math.PI, (r() - 0.5) * 0.5)
         o.scale.set(2.2 + r(), 4 + r() * 5, 1)
         o.updateMatrix()
@@ -214,7 +306,7 @@ export function Diorama({ env, detail, budget, props = true }: { env: EnvControl
       const x = (r() * 2 - 1) * 340
       const z = (r() * 2 - 1) * 250
       if (!freeSpot(x, z, 10)) continue
-      o.position.set(x, FLOOR_Y + 5 + r() * 4, z)
+      o.position.set(x, heightAt(x, z) + 5 + r() * 4, z)
       o.rotation.set(r(), r(), r())
       o.scale.setScalar(0.8 + r() * 0.6)
       o.updateMatrix()
@@ -226,7 +318,7 @@ export function Diorama({ env, detail, budget, props = true }: { env: EnvControl
     flowerMesh.castShadow = true
 
     const all = [...Object.values(geos)]
-    const allMats = [mats.top, mats.side, mats.trunk, mats.rock, mats.stone, ...Object.values(mats.tree), grass.m, flowerMat]
+    const allMats = [mats.ground, mats.water, mats.trunk, mats.rock, mats.stone, ...Object.values(mats.tree), grass.m, flowerMat]
     return {
       mats,
       geos,
@@ -260,11 +352,12 @@ export function Diorama({ env, detail, budget, props = true }: { env: EnvControl
   const { mats, geos } = set
   return (
     <group ref={group} name="diorama">
-      <mesh geometry={geos.island} material={[mats.top, mats.side]} receiveShadow castShadow />
+      <mesh geometry={geos.island} material={mats.ground} receiveShadow castShadow />
+      <mesh geometry={geos.water} material={mats.water} receiveShadow />
       {props && TREES.map((t, i) => {
         const h = t.kind === 'cone' ? 62 * t.s : 26 * t.s
         return (
-          <group key={i} position={[t.x, FLOOR_Y, t.z]} rotation={[0, i * 1.7, 0]}>
+          <group key={i} position={[t.x, heightAt(t.x, t.z), t.z]} rotation={[0, i * 1.7, 0]}>
             <mesh geometry={geos.trunk} material={mats.trunk} scale={[3 * t.s, t.kind === 'cone' ? 9 * t.s : h, 3 * t.s]} castShadow receiveShadow />
             {t.kind === 'cone' ? (
               <mesh geometry={geos.cone} material={mats.tree[t.color]} position={[0, 7 * t.s, 0]} scale={[19 * t.s, h, 19 * t.s]} castShadow receiveShadow />
@@ -275,13 +368,13 @@ export function Diorama({ env, detail, budget, props = true }: { env: EnvControl
         )
       })}
       {props && ROCKS.map((k, i) => (
-        <mesh key={i} geometry={geos.rock} material={mats.rock} position={[k.x, FLOOR_Y + k.s * 0.35, k.z]} rotation={[i, i * 2.1, 0]} scale={[k.s, k.s * 0.7, k.s]} castShadow receiveShadow />
+        <mesh key={i} geometry={geos.rock} material={mats.rock} position={[k.x, heightAt(k.x, k.z) + k.s * 0.35, k.z]} rotation={[i, i * 2.1, 0]} scale={[k.s, k.s * 0.7, k.s]} castShadow receiveShadow />
       ))}
       {props && BUSHES.map((b, i) => (
-        <mesh key={i} geometry={geos.bush} material={mats.tree[b.color]} position={[b.x, FLOOR_Y + b.s * 0.55, b.z]} scale={[b.s, b.s * 0.8, b.s]} castShadow receiveShadow />
+        <mesh key={i} geometry={geos.bush} material={mats.tree[b.color]} position={[b.x, heightAt(b.x, b.z) + b.s * 0.55, b.z]} scale={[b.s, b.s * 0.8, b.s]} castShadow receiveShadow />
       ))}
       {STONES.map((s, i) => (
-        <mesh key={i} geometry={geos.stone} material={mats.stone} position={[s.x, FLOOR_Y, s.z]} scale={[s.r, 2, s.r * 0.8]} receiveShadow />
+        <mesh key={i} geometry={geos.stone} material={mats.stone} position={[s.x, heightAt(s.x, s.z) - 0.6, s.z]} scale={[s.r, 2, s.r * 0.8]} receiveShadow />
       ))}
       {props && budget.grass > 0 && <primitive object={set.grassMesh} />}
       {props && budget.flowers > 0 && <primitive object={set.flowerMesh} />}

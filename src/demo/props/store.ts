@@ -36,7 +36,7 @@ export interface PropsState {
 }
 
 let state: PropsState = {
-  enabled: false,
+  enabled: true,
   picks: Object.fromEntries(ROLES.map((r) => [r, CANDIDATES[r][0].slug])) as Record<Role, string>,
   lineup: 'off',
   // The picks' settings (manifest.picked): house palette, trees ×1.55, ground props ×1.45.

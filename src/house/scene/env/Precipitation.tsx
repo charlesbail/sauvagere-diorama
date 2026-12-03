@@ -5,7 +5,7 @@ import { BufferGeometry, Color, DoubleSide, Float32BufferAttribute, InstancedBuf
 import { useFrame, useThree } from '@react-three/fiber'
 import type { SceneMode } from '../../config/environment'
 import type { EnvController } from './controller'
-import { FLOOR_Y, PRECIP_RADIUS, groundAt, rng } from './ground'
+import { FLOOR_Y, PRECIP_RADIUS, WATER_Y, groundAt, rng } from './ground'
 
 /*
  * Rain streaks, splashes and snow flakes (PRD §6.3). Each is one draw call; positions are
@@ -174,7 +174,7 @@ export function Precipitation({ env, mode, budget }: { env: EnvController; mode:
     rainGeo.instanceCount = 0
     const rainMat = material(RAIN_VERT, RAIN_FRAG, {
       uTop: { value: TOP },
-      uBottom: { value: FLOOR_Y },
+      uBottom: { value: mode === 'diorama' ? WATER_Y : FLOOR_Y },
       uSpeed: { value: 950 },
       uLen: { value: 18 },
       uWidth: { value: 0.42 },
@@ -213,7 +213,7 @@ export function Precipitation({ env, mode, budget }: { env: EnvController; mode:
     snowGeo.setDrawRange(0, 0)
     const snowMat = material(SNOW_VERT, SNOW_FRAG, {
       uTop: { value: TOP },
-      uBottom: { value: FLOOR_Y },
+      uBottom: { value: mode === 'diorama' ? WATER_Y : FLOOR_Y },
       uSpeed: { value: 55 },
       uScale: { value: 1 },
       uWind: { value: new Vector2() },
