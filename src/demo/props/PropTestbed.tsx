@@ -1,109 +1,25 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
-import { BufferGeometry, DoubleSide, Float32BufferAttribute, InstancedMesh, Mesh, MeshStandardMaterial, Object3D, type Material, type Texture } from 'three'
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
-import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
-import propsGlb from '@/src/house/assets/scenery-props.glb'
-import { useThree } from '@react-three/fiber'
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
+import { DoubleSide, InstancedMesh, MathUtils, MeshStandardMaterial, Object3D, type BufferGeometry, type Material } from 'three'
+import { useThree, type ThreeEvent } from '@react-three/fiber'
 import { useSceneEnv } from '@/src/house/scene/env/context'
-import { BASE, FLOOR_Y, insideIsland, onBase, rng } from '@/src/house/scene/env/ground'
+import { BASE, FLOOR_Y } from '@/src/house/scene/env/ground'
 import { createWoodMaterial, setFinish } from '@/src/house/scene/woodMaterial'
 import { setWood } from '@/src/house/scene/geometry'
 import { bakePaletteColors } from './recolour'
-import { CANDIDATES, ROLES, usePropsState, type Candidate, type Role } from './store'
+import { CANDIDATES, ROLES, usePropsState, type Role } from './store'
 import { SINGLE_ROW_Z, TREE_ROLES } from './frames'
+import { CASTS, loadMerged, type Loaded } from './models'
+import { MODELS, type SceneryProp } from '../scenery/format'
+import { getEditor, setEditor, useEditor } from '../scenery/store'
 
 /*
  * Sandbox-only test bed for the picked 3dgarden props (scenery milestone 1). Loads the merged
  * meshopt GLB from src/house/assets (local decoder), bakes each model at the house's 1:50 scale
- * (1 m = 20 mm), and shows either a hand-placed set around the house or a side-by-side lineup.
+ * (1 m = 20 mm), and shows either the scenery.ts layout around the house (edited with the layout
+ * editor, which picks props here) or a side-by-side lineup.
  */
-
-/** 1 m in the model = 20 mm (house door 42 mm ≈ 2.1 m). */
-export const SCALE = 20
-const CASTS: Role[] = ['big-tree', 'small-tree', 'bush', 'rock', 'extra']
-
-let merged: Promise<Map<string, Loaded>> | null = null
-
-interface Loaded {
-  c: Candidate
-  /** Baked at 1:50, standing on y = 0. */
-  geometry: BufferGeometry
-  original: Material
-  map: Texture | null
-}
-
-/**
- * Copy with float attributes. The GLB is quantized (normalized int16 positions, dequantized by the
- * node's transform): baking that transform into int attributes would clamp them.
- */
-function toFloat(src: BufferGeometry): BufferGeometry {
-  const g = new BufferGeometry()
-  if (src.index) g.setIndex(Array.from(src.index.array as ArrayLike<number>))
-  for (const [name, a] of Object.entries(src.attributes)) {
-    const out = new Float32Array(a.count * a.itemSize)
-    for (let i = 0; i < a.count; i++) for (let k = 0; k < a.itemSize; k++) out[i * a.itemSize + k] = a.getComponent(i, k)
-    g.setAttribute(name, new Float32BufferAttribute(out, a.itemSize))
-  }
-  return g
-}
-
-/**
- * The picked props, from the one meshopt GLB in src/house/assets (made by scripts/props-merge.mjs):
- * one node per model, named by its slug, origin already on the ground. Decoded locally.
- */
-function loadMerged(): Promise<Map<string, Loaded>> {
-  merged ??= new GLTFLoader()
-    .setMeshoptDecoder(MeshoptDecoder)
-    .loadAsync(propsGlb)
-    .then((gltf) => {
-      gltf.scene.updateMatrixWorld(true)
-      const out = new Map<string, Loaded>()
-      for (const c of ROLES.flatMap((r) => CANDIDATES[r])) {
-        const node = gltf.scene.getObjectByName(c.slug) as Mesh | undefined
-        if (!node?.isMesh) throw new Error(`scenery-props.glb has no mesh "${c.slug}"`)
-        const g = toFloat(node.geometry).applyMatrix4(node.matrixWorld)
-        g.scale(SCALE, SCALE, SCALE)
-        g.computeBoundingBox()
-        const mat = node.material as MeshStandardMaterial
-        mat.side = DoubleSide
-        out.set(c.slug, { c, geometry: g, original: mat, map: mat.map ?? null })
-      }
-      return out
-    })
-  return merged
-}
-
-/* ---------- Hand-placed set around the existing island (ground changes come in step 2) ---------- */
-
-type Spot = [x: number, z: number, s?: number]
-// Behind and beside the house; the front facade and the path stay clear.
-const SPOTS: Record<Role, Spot[]> = {
-  'big-tree': [[-238, -118, 1.1], [222, -150, 1.15], [-196, -186], [268, -62, 0.95], [-40, -205, 1.05]],
-  'small-tree': [[-282, 22], [152, -200, 0.9], [-262, 128, 0.85], [272, 108], [62, -204, 1.1], [-120, -150, 0.8], [190, -100, 0.9]],
-  bush: [[-182, 96], [182, 100, 0.9], [-150, -150, 0.8], [118, -168], [302, 10, 0.85]],
-  rock: [[-205, 185, 1.1], [-182, 198, 0.6], [214, 176], [312, 40, 0.8], [-125, -228, 0.9], [-300, -60, 0.7]],
-  extra: [[-215, -42], [238, 44, 0.8]],
-  grass: [],
-  flowers: [],
-}
-const DOOR_ZONE = (x: number, z: number) => Math.abs(x + 20) < 24 && z > BASE.hz && z < BASE.hz + 140
-
-function scatter(seed: number, count: number, margin: number): Spot[] {
-  const r = rng(seed)
-  const out: Spot[] = []
-  for (let tries = 0; out.length < count && tries < count * 20; tries++) {
-    const x = (r() * 2 - 1) * 340
-    const z = (r() * 2 - 1) * 250
-    if (!insideIsland(x * 1.08, z * 1.08) || onBase(x, z, margin) || DOOR_ZONE(x, z)) continue
-    if (SPOTS['big-tree'].some(([tx, tz]) => Math.hypot(tx - x, tz - z) < 22)) continue
-    out.push([x, z, 0.8 + r() * 0.45])
-  }
-  return out
-}
-SPOTS.grass = scatter(7, 70, 6)
-SPOTS.flowers = scatter(11, 36, 10)
 
 /* ---------- Lineups: candidates side by side in front of the house ---------- */
 
@@ -166,30 +82,13 @@ export function PropTestbed() {
   }
   const scaleOf = (r: Role) => (TREE_ROLES.includes(r) ? st.treeScale : st.groundScale)
 
-  // Instanced set: one InstancedMesh per role.
-  const set = useMemo(() => {
-    if (!loaded.size || st.lineup !== 'off') return []
-    const o = new Object3D()
-    return ROLES.map((role) => {
-      const spots = SPOTS[role]
-      const { geometry, material } = look(st.picks[role])
-      const im = new InstancedMesh(geometry, material, spots.length)
-      const r = rng(ROLES.indexOf(role) + 3)
-      spots.forEach(([x, z, s = 1], i) => {
-        o.position.set(x, FLOOR_Y, z)
-        o.rotation.set(0, r() * Math.PI * 2, 0)
-        o.scale.setScalar(s * scaleOf(role))
-        o.updateMatrix()
-        im.setMatrixAt(i, o.matrix)
-      })
-      im.castShadow = CASTS.includes(role)
-      im.receiveShadow = true
-      im.computeBoundingSphere()
-      return im
-    })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded, painted, st.lineup, st.picks, st.treeScale, st.groundScale])
-  useEffect(() => () => set.forEach((im) => im.dispose()), [set])
+  // The set around the house: scenery.ts, as the layout editor holds it.
+  const { layout } = useEditor()
+  const byModel = useMemo(() => {
+    const m = new Map<string, SceneryProp[]>()
+    for (const p of layout) m.set(p.model, [...(m.get(p.model) ?? []), p])
+    return m
+  }, [layout])
 
   const lineup = useMemo(() => {
     if (!loaded.size || st.lineup === 'off') return []
@@ -205,14 +104,16 @@ export function PropTestbed() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded, st.lineup, st.treeScale, st.groundScale])
 
-  useEffect(() => invalidate(), [set, lineup, painted, invalidate])
+  useEffect(() => invalidate(), [lineup, painted, invalidate])
 
   if (!loaded.size) return null
   return (
     <group name="prop-testbed">
-      {set.map((im, i) => (
-        <primitive key={`${ROLES[i]}-${im.uuid}`} object={im} />
-      ))}
+      {st.lineup === 'off' &&
+        MODELS.map(({ slug, role }) => {
+          const { geometry, material } = look(slug)
+          return <ModelInstances key={slug} geometry={geometry} material={material} props={byModel.get(slug) ?? []} casts={CASTS.includes(role)} />
+        })}
       {lineup.map(({ role, slug, x, z, s }) => {
         const { geometry, material } = look(slug)
         return (
@@ -221,4 +122,47 @@ export function PropTestbed() {
       })}
     </group>
   )
+}
+
+/* ---------- The layout: one InstancedMesh per model, pickable in the editor ---------- */
+
+const tmp = new Object3D()
+
+function ModelInstances({ geometry, material, props, casts }: { geometry: BufferGeometry; material: Material; props: SceneryProp[]; casts: boolean }) {
+  const invalidate = useThree((s) => s.invalidate)
+  // Room to add props without rebuilding the mesh on every drop.
+  const capacity = Math.max(16, Math.ceil((props.length + 1) / 16) * 16)
+  const im = useMemo(() => {
+    const m = new InstancedMesh(geometry, material, capacity)
+    m.castShadow = casts
+    m.receiveShadow = true
+    return m
+  }, [geometry, material, capacity, casts])
+  useEffect(() => () => im.dispose(), [im])
+
+  useLayoutEffect(() => {
+    props.forEach((p, i) => {
+      tmp.position.set(p.x, FLOOR_Y, p.z)
+      tmp.rotation.set(0, MathUtils.degToRad(p.rot), 0)
+      tmp.scale.setScalar(p.scale)
+      tmp.updateMatrix()
+      im.setMatrixAt(i, tmp.matrix)
+    })
+    im.count = props.length
+    im.instanceMatrix.needsUpdate = true
+    im.computeBoundingSphere()
+    im.computeBoundingBox()
+    invalidate()
+  }, [im, props, invalidate])
+
+  const onClick = (e: ThreeEvent<MouseEvent>) => {
+    const s = getEditor()
+    // Place mode: the click goes through to the ground.
+    if (!s.editing || s.placing || e.delta > 4 || e.instanceId === undefined) return
+    e.stopPropagation()
+    const p = props[e.instanceId]
+    if (p) setEditor({ selected: p.id })
+  }
+
+  return <primitive object={im} onClick={onClick} />
 }
