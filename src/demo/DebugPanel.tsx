@@ -192,6 +192,9 @@ export default function DebugPanel({ house, shared, setShared, tier, onOverrides
   const live = useRef({ v: {} as Flat, shared, paused: false })
   live.current.shared = shared
   const importing = useRef(false)
+  // Keys the page just pushed into the panel: never sent back (the panel may snap them to its
+  // slider step, and echoing that while the page keeps moving would ping-pong forever).
+  const fromApp = useRef(new Set<string>())
   const setRef = useRef<(v: Flat) => void>(() => {})
 
   const r = (value: number, min: number, max: number, step = 0.01) => ({ value, min, max, step })
@@ -213,7 +216,7 @@ export default function DebugPanel({ house, shared, setShared, tier, onOverrides
       blue: initialLook.blue,
       white: initialLook.white,
       exposure: r(initialLook.exposure, 0.4, 2),
-    }),
+    }, { collapsed: true }),
     Materials: folder(
       {
         grainColor: initialLook.grainColor,
@@ -243,7 +246,7 @@ export default function DebugPanel({ house, shared, setShared, tier, onOverrides
     Time: folder(
       {
         liveTime: { value: s0.liveTime as boolean, label: 'live clock' },
-        time: r(s0.time as number, 0, 24, 0.25),
+        time: r(s0.time as number, 0, 24, 0.01),
         dayCycle: { value: s0.dayCycle as boolean, label: 'play 24 h' },
       },
       { collapsed: true },
@@ -313,7 +316,7 @@ export default function DebugPanel({ house, shared, setShared, tier, onOverrides
       inkColor: DEFAULT_PAPER.inkColor,
       fontSize: r(DEFAULT_PAPER.fontSize, 2, 6, 0.1),
       paperGrain: { ...r(DEFAULT_PAPER.grain, 0, 1), label: 'grain' },
-    }),
+    }, { collapsed: true }),
     Roof: folder({ roofOpen: { value: s0.roofOpen as boolean, label: 'lifted' } }, { collapsed: true }),
     Performance: folder(
       {
@@ -353,11 +356,14 @@ export default function DebugPanel({ house, shared, setShared, tier, onOverrides
     else window.alert('Not a La Sauvagère preset.')
   }
 
-  // Restore the auto-saved preset once.
+  // Restore the auto-saved tuning once (look, materials, post FX, paper, FOV). Time, weather,
+  // mode and roof start from the page defaults; imported presets still set them.
   useEffect(() => {
     const saved = localStorage.getItem(STORAGE_KEY)
     const values = saved && parsePreset(saved)
-    if (values) applyValues({ ...values, dayCycle: false })
+    if (!values) return
+    for (const k of SHARED_KEYS) if (k !== 'look') delete values[k]
+    applyValues(values)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -387,7 +393,9 @@ export default function DebugPanel({ house, shared, setShared, tier, onOverrides
     // the page made a moment ago that the panel hasn't caught up with yet.
     const s = live.current.shared
     const flat = sharedToFlat(s)
-    const changed = was ? SHARED_KEYS.filter((k) => !same(cur[k], was[k]) && !same(cur[k], flat[k])) : []
+    const echoes = fromApp.current
+    fromApp.current = new Set()
+    const changed = was ? SHARED_KEYS.filter((k) => !echoes.has(k) && !same(cur[k], was[k]) && !same(cur[k], flat[k])) : []
     if (changed.length) setShared(flatToShared({ ...flat, ...Object.fromEntries(changed.map((k) => [k, cur[k]])) }, s))
     const t = setTimeout(() => localStorage.setItem(STORAGE_KEY, presetJson(cur)), 300)
     return () => clearTimeout(t)
@@ -406,11 +414,12 @@ export default function DebugPanel({ house, shared, setShared, tier, onOverrides
         importing.current = true
         Object.assign(diff, lookValues(diff.look as LookName))
       }
+      Object.keys(diff).forEach((k) => fromApp.current.add(k))
       setRef.current(diff)
     }
   }, [shared])
 
-  return <Leva collapsed titleBar={{ title: tier ? `Debug · ${tier}` : 'Debug' }} />
+  return <Leva collapsed titleBar={{ title: tier ? `Tuning · ${tier}` : 'Tuning' }} />
 }
 
 /* ---------- Presets ---------- */

@@ -21,7 +21,7 @@ import {
 } from '@/src/house'
 import { DEFAULT_ENV, WEATHER, type EnvState, type SharedState } from './state'
 
-// Debug GUI (leva) — fetched only with ?debug, never part of the house module.
+// Tuning GUI (leva): on by default in the sandbox (hide it with ?nodebug), never part of the house module.
 const DebugPanel = dynamic(() => import('./DebugPanel'), { ssr: false })
 
 const SHOTS: { id: CameraShot; label: string }[] = [
@@ -97,7 +97,7 @@ export function Demo() {
     }
   }, [debug])
 
-  useEffect(() => setDebug(new URLSearchParams(window.location.search).has('debug')), [])
+  useEffect(() => setDebug(!new URLSearchParams(window.location.search).has('nodebug')), [])
 
   return (
     <main
@@ -117,6 +117,7 @@ export function Demo() {
       {mounted ? (
         <HouseScene
           ref={house}
+          debug={debug}
           look={look}
           overrides={overrides}
           roofOpen={roofOpen}

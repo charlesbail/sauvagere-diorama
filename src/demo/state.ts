@@ -11,7 +11,8 @@ export interface EnvState {
   /** Forced snow cover (0–1), or undefined to let it build and melt with the weather. */
   snow?: number
 }
-export const DEFAULT_ENV: EnvState = { manualTime: false, time: 15, manualWeather: false, type: 'clear', intensity: 0.6, wind: 3 }
+/** Starts at noon (manual time); untick "Time" for the live clock in Vaugneray. */
+export const DEFAULT_ENV: EnvState = { manualTime: true, time: 12, manualWeather: false, type: 'clear', intensity: 0.6, wind: 3 }
 export const WEATHER: WeatherType[] = ['clear', 'cloudy', 'rain', 'snow', 'fog', 'storm']
 
 /** Demo state shared by the page's controls and the debug GUI. */
