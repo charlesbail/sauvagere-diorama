@@ -36,7 +36,7 @@ export const DEFAULT_PAPER: PaperParams = {
   feedSpeed: 22,
   stepped: true,
   stepInterval: 0.09,
-  curl: 0.35,
+  curl: 0,
   stiffness: 0.45,
   cameraFollow: true,
   shakeAmount: 0.35,

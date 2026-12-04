@@ -10,7 +10,7 @@ import { OPEN_METEO_URL, weatherFromOpenMeteo, type Conditions, type OpenMeteoCu
  * - Falls back to clear weather (and the computed sun) when there is no data.
  */
 
-const CACHE_KEY = 'sauvagere.weather.v1'
+const CACHE_KEY = 'sauvagere.weather.v2' // v2: adds temperature and code
 const REFRESH_MS = 20 * 60 * 1000
 const CLEAR: Weather = { type: 'clear', intensity: 1 }
 

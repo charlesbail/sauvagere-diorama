@@ -94,12 +94,13 @@ const WOOD: WoodParams = {
   plyThickness: 1.6,
 }
 
+// Tuned in the sandbox (debug preset, Dec 2026).
 const POST: PostParams = {
   ao: { intensity: 3, radius: 18, falloff: 1 },
   dof: { blur: 0.12, band: 0.5, focusRange: 450, bokehScale: 1.6 },
-  bloom: { intensity: 0.15, threshold: 0.9 },
-  grade: { temperature: 0.08, tint: 0, saturation: 0.02, contrast: 0.04, brightness: 0, vignette: 0.22 },
-  grain: { amount: 0.03, size: 1.4 },
+  bloom: { intensity: 0.39, threshold: 0.9 },
+  grade: { temperature: 0.06, tint: 0, saturation: 0.09, contrast: 0.05, brightness: 0, vignette: 0.38 },
+  grain: { amount: 0.03, size: 1.1 },
 }
 
 /** Each look is plain data: add an entry to add a preset. */
@@ -116,7 +117,7 @@ export const looks: Record<LookName, Look> = {
       base: paint(palette.salmon),
     },
     paint: PAINT,
-    background: '#E4DED6',
+    background: '#BFCEEB',
     wood: WOOD,
     post: POST,
     exposure: 1,
