@@ -4,7 +4,6 @@ import type { IUniform, Mesh, Object3D } from 'three'
 import { useFrame, useThree } from '@react-three/fiber'
 import { houseConfig } from '../config/houseConfig'
 import type { PaperParams, PrintOptions } from '../config/paper'
-import type { SceneMode } from '../config/environment'
 import type { CameraView, RigApi } from './CameraRig'
 import { FLOOR_Y, L, insideIsland, onBase } from './env/ground'
 
@@ -49,10 +48,10 @@ interface Job {
   resolve: () => void
 }
 
-/** What the strip rests on along the slot's line: the base, then the island or studio floor. */
-function groundAt(x: number, z: number, mode: SceneMode): number {
+/** What the strip rests on along the slot's line: the base, then the island. */
+function groundAt(x: number, z: number): number {
   if (onBase(x, z)) return 0
-  if (mode === 'diorama' && !insideIsland(x, z)) return -1e4
+  if (!insideIsland(x, z)) return -1e4
   return FLOOR_Y
 }
 
@@ -173,7 +172,7 @@ const pts = new Float32Array((N + 1) * 2) // (u = out from the wall, v = height)
  * Hanging strip of length `len` (mm out of the wall) with its root at the slot.
  * Bending: the moment at s grows with the paper beyond it, (len - s)²; curl lifts the free end.
  */
-function hangingShape(len: number, p: PaperParams, mode: SceneMode) {
+function hangingShape(len: number, p: PaperParams) {
   const ds = len / N
   const k = 1.1e-5 / (0.18 + 1.6 * p.stiffness)
   // Paper can't fold sharply: the tightest bend it takes.
@@ -192,7 +191,7 @@ function hangingShape(len: number, p: PaperParams, mode: SceneMode) {
     th = Math.min(Math.max(th, -0.6), Math.PI / 2)
     let nu = u + Math.cos(th) * ds
     let nv = v - Math.sin(th) * ds
-    const g = groundAt(SLOT_X, WALL_Z - nu, mode) 
+    const g = groundAt(SLOT_X, WALL_Z - nu)
     if (nv <= g + 0.35) {
       // Lies on what it touches and keeps going outwards.
       nv = g + 0.35
@@ -207,13 +206,11 @@ function hangingShape(len: number, p: PaperParams, mode: SceneMode) {
 }
 
 export function Paper({
-  mode,
   defaults,
   rigRef,
   apiRef,
   reducedMotion,
 }: {
-  mode: SceneMode
   defaults: PaperParams
   rigRef: { current: RigApi | null }
   apiRef: { current: PrintApi | null }
@@ -378,7 +375,7 @@ export function Paper({
 
     // Shape for this frame.
     const len = Math.max(s.fed, 0.01)
-    hangingShape(len, p, mode)
+    hangingShape(len, p)
     writeStrip(geo, len, p.paperWidth, s.total)
 
     mat.m.color.set(p.paperColor)

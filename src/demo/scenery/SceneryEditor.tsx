@@ -6,7 +6,8 @@ import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { Html, TransformControls } from '@react-three/drei'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 import { FLOOR_Y, heightAt, insideIsland, useShore } from '@/src/house/scene/env/ground'
-import { loadMerged, type Loaded } from '../props/models'
+import type { PropModel } from '@/src/house/scene/env/scenery/models'
+import { usePropModels } from '@/src/house/scene/env/scenery/Scenery'
 import { CELL, COLS, GRID, ROWS, type SceneryProp } from './format'
 import { addProp, beginDrag, dragTo, editorStore, endDrag, getEditor, setEditor, useEditor } from './store'
 
@@ -27,10 +28,7 @@ const MARGIN = 46 // room for the row / column labels around the grid (mm)
 
 export function SceneryEditor() {
   const s = useEditor()
-  const [models, setModels] = useState<Map<string, Loaded> | null>(null)
-  useEffect(() => {
-    loadMerged().then(setModels)
-  }, [])
+  const models = usePropModels()
 
   return (
     <group name="scenery-editor">
@@ -241,7 +239,7 @@ function GroundCatcher() {
 
 /* ---------- Selection: box + gizmo ---------- */
 
-function Selection({ models }: { models: Map<string, Loaded> }) {
+function Selection({ models }: { models: Map<string, PropModel> }) {
   const s = useEditor()
   const shore = useShore()
   const invalidate = useThree((st) => st.invalidate)

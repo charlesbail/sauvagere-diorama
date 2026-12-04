@@ -25,8 +25,6 @@ export type Lineup = 'off' | 'all' | Role
 export type PropMaterial = 'original' | 'recoloured'
 
 export interface PropsState {
-  /** Show the 3dgarden props (and hide the built-in procedural ones). */
-  enabled: boolean
   picks: Record<Role, string>
   lineup: Lineup
   material: PropMaterial
@@ -36,7 +34,6 @@ export interface PropsState {
 }
 
 let state: PropsState = {
-  enabled: true,
   picks: Object.fromEntries(ROLES.map((r) => [r, CANDIDATES[r][0].slug])) as Record<Role, string>,
   lineup: 'off',
   // The picks' settings (manifest.picked): house palette, trees ×1.55, ground props ×1.45.

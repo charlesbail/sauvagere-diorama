@@ -17,7 +17,6 @@ export function PropsPanel() {
   const [, set, get] = useControls(() => ({
     Props: folder(
       {
-        propsOn: { value: s0.enabled, label: '3dgarden props', onChange: (v: boolean) => setProps({ enabled: v }), transient: false },
         lineup: {
           value: s0.lineup,
           options: { 'off (set around house)': 'off', 'all side by side': 'all', ...Object.fromEntries(ROLES.map((r) => [`${ROLE_LABEL[r]} only`, r])) },
@@ -51,7 +50,6 @@ export function PropsPanel() {
       subscribeProps(() => {
         const p = getProps()
         const want: Record<string, unknown> = {
-          propsOn: p.enabled,
           lineup: p.lineup,
           propMaterial: p.material,
           treeScale: p.treeScale,

@@ -1,5 +1,5 @@
 import { Color, MathUtils, Vector3 } from 'three'
-import { DEFAULT_WIND, sunPosition, type Conditions, type SceneMode, type WeatherType } from '../../config/environment'
+import { DEFAULT_WIND, sunPosition, type Conditions, type WeatherType } from '../../config/environment'
 import type { WoodUniforms } from '../woodMaterial'
 
 /*
@@ -62,7 +62,7 @@ function channelsFor(type: WeatherType, i: number, windMs: number): Channels {
   return c
 }
 
-/** Sky keys by sun elevation (degrees). `back` is the studio backdrop tint, mixed by `mix`. */
+/** Sky keys by sun elevation (degrees). `back` is the sky tint, mixed over the look background by `mix`. */
 interface Key {
   el: number
   sun: string
@@ -101,7 +101,6 @@ export class EnvController {
   /** Seconds of animation (advances only while frames render). */
   time = 0
   reducedMotion = false
-  mode: SceneMode = 'studio'
 
   private date = new Date()
   private target: Channels = { ...ZERO }
@@ -136,14 +135,13 @@ export class EnvController {
     this.uniforms = uniforms
   }
 
-  set(c: Conditions, lookBackground: string, mode: SceneMode, reducedMotion: boolean) {
+  set(c: Conditions, lookBackground: string, reducedMotion: boolean) {
     this.date = c.date
     const w = c.weather
     this.target = channelsFor(w.type, MathUtils.clamp(w.intensity, 0, 1), w.wind ?? DEFAULT_WIND[w.type])
     this.snowTarget = w.type === 'snow' ? Math.min(1, 0.45 + 0.6 * w.intensity) : 0
     this.snowForced = w.snowAccumulation
     this.lookBack.set(lookBackground)
-    this.mode = mode
     this.reducedMotion = reducedMotion
   }
 
@@ -153,7 +151,6 @@ export class EnvController {
       this.ch.clouds > 0.05 ||
       this.ch.rain > 0.01 ||
       this.ch.snow > 0.01 ||
-      this.mode === 'diorama' ||
       // Snow cap still building up or melting: slow, the ambient rate is enough.
       Math.abs((this.snowForced ?? this.snowTarget) - this.snowAcc) > 0.005
     )
@@ -236,15 +233,11 @@ export class EnvController {
     }
     if (this.flash > 0) back.lerp(ca.set('#dfe6ff'), this.flash * 0.6)
     this.fogColor.copy(back)
-    // Gradient: a little lighter at the top in the studio, a real sky in the diorama.
-    if (this.mode === 'diorama') {
-      this.backTop.copy(back).lerp(this.hemiSky, 0.25).multiplyScalar(1.04)
-      this.backBottom.multiplyScalar(0.93)
-    } else {
-      this.backTop.copy(back).multiplyScalar(1.03)
-    }
+    // Gradient: a real sky, lighter towards the top.
+    this.backTop.copy(back).lerp(this.hemiSky, 0.25).multiplyScalar(1.04)
+    this.backBottom.multiplyScalar(0.93)
 
-    // Fog: a far studio fade; the fog weather pulls it in around the house.
+    // Fog: a far fade; the fog weather pulls it in around the house.
     this.fogNear = MathUtils.lerp(1800, 380, c.fog)
     this.fogFar = MathUtils.lerp(4200, 1750, c.fog)
 

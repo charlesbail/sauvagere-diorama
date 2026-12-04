@@ -1,25 +1,23 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { BufferGeometry, Color, Float32BufferAttribute, Fog, Object3D, PMREMGenerator, ShaderMaterial } from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
-import type { DirectionalLight, HemisphereLight, MeshStandardMaterial } from 'three'
+import type { DirectionalLight, HemisphereLight } from 'three'
 import { useFrame, useThree } from '@react-three/fiber'
 import { ContactShadows } from '@react-three/drei'
-import type { SceneMode } from '../../config/environment'
 import type { TierSettings } from '../quality'
-import { createWoodMaterial, setFinish } from '../woodMaterial'
 import type { EnvController } from './controller'
 import { FLOOR_Y, L } from './ground'
 
 const LIGHT_DIST = 900
 /** Shadow frustum half-size around the set (mm). */
-const SHADOW_R = { studio: 230, diorama: 400 } as const
+const SHADOW_R = 400
 
 /**
- * The set (PRD §6.1/6.2): backdrop gradient, sun or moon with soft shadows, hemisphere fill,
- * studio environment light, fog, and in the studio a seamless floor with a contact shadow.
+ * The set (PRD §6.1/6.2): sky gradient, sun or moon with soft shadows, hemisphere fill,
+ * soft environment light, fog, and an optional contact shadow under the base.
  * Everything follows the EnvController each frame (time of day, weather, lightning).
  */
-export function Stage({ env, tier, detail, mode }: { env: EnvController; tier: TierSettings; detail: 0 | 1; mode: SceneMode }) {
+export function Stage({ env, tier }: { env: EnvController; tier: TierSettings }) {
   const scene = useThree((s) => s.scene)
   const gl = useThree((s) => s.gl)
   const invalidate = useThree((s) => s.invalidate)
@@ -58,13 +56,6 @@ export function Stage({ env, tier, detail, mode }: { env: EnvController; tier: T
     return { g, m }
   }, [])
 
-  const floorMat = useMemo(() => {
-    const m = createWoodMaterial(env.uniforms, detail)
-    setFinish(m, 'plastic')
-    m.roughness = 1
-    return m
-  }, [env.uniforms, detail])
-
   useEffect(
     () => () => {
       backdrop.g.dispose()
@@ -72,7 +63,6 @@ export function Stage({ env, tier, detail, mode }: { env: EnvController; tier: T
     },
     [backdrop],
   )
-  useEffect(() => () => floorMat.dispose(), [floorMat])
 
   useEffect(() => {
     scene.fog = new Fog(0xffffff, 1800, 4200)
@@ -81,7 +71,7 @@ export function Stage({ env, tier, detail, mode }: { env: EnvController; tier: T
     }
   }, [scene])
 
-  // Soft studio environment (procedural room, no files): gentle fill + highlights on bevels.
+  // Soft environment light (procedural room, no files): gentle fill + highlights on bevels.
   useEffect(() => {
     if (!tier.envLight) return
     const pmrem = new PMREMGenerator(gl)
@@ -97,11 +87,11 @@ export function Stage({ env, tier, detail, mode }: { env: EnvController; tier: T
     }
   }, [tier.envLight, gl, scene, invalidate])
 
-  // Shadow map size follows the quality tier; frustum follows the mode.
+  // Shadow map size follows the quality tier; the frustum covers the island.
   useEffect(() => {
     const l = sun.current
     if (!l) return
-    const r = SHADOW_R[mode]
+    const r = SHADOW_R
     const cam = l.shadow.camera
     cam.left = -r
     cam.right = r
@@ -112,7 +102,7 @@ export function Stage({ env, tier, detail, mode }: { env: EnvController; tier: T
     l.shadow.map?.dispose()
     l.shadow.map = null
     invalidate()
-  }, [tier.shadowMapSize, mode, invalidate])
+  }, [tier.shadowMapSize, invalidate])
 
   useFrame(() => {
     const l = sun.current
@@ -138,7 +128,6 @@ export function Stage({ env, tier, detail, mode }: { env: EnvController; tier: T
       fog.far = env.fogFar
     }
     scene.environmentIntensity = env.envI
-    ;(floorMat as MeshStandardMaterial).color.copy(env.fogColor)
   })
 
   return (
@@ -155,11 +144,6 @@ export function Stage({ env, tier, detail, mode }: { env: EnvController; tier: T
         shadow-bias={-0.0004}
         shadow-normalBias={0.6}
       />
-      {mode === 'studio' && (
-        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, FLOOR_Y, 0]} receiveShadow material={floorMat}>
-          <circleGeometry args={[6000, 48]} />
-        </mesh>
-      )}
       {tier.contactShadows && (
         <ContactShadows
           position={[0, FLOOR_Y + 0.3, 0]}

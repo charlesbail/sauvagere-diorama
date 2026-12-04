@@ -3,7 +3,6 @@ import { Color, MeshStandardMaterial, SphereGeometry } from 'three'
 import type { BufferGeometry, Mesh } from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { useFrame } from '@react-three/fiber'
-import type { SceneMode } from '../../config/environment'
 import type { EnvController } from './controller'
 import { rng } from './ground'
 
@@ -55,7 +54,7 @@ function cloudGeometry(seed: number): BufferGeometry {
 const WHITE = new Color('#fbfaf7')
 const GREY = new Color('#7f8596')
 
-export function Clouds({ env, mode }: { env: EnvController; mode: SceneMode }) {
+export function Clouds({ env }: { env: EnvController }) {
   const geos = useMemo(() => [11, 23, 37].map(cloudGeometry), [])
   const mat = useMemo(() => new MeshStandardMaterial({ color: WHITE, roughness: 1, metalness: 0 }), [])
   const refs = useRef<(Mesh | null)[]>([])
@@ -72,7 +71,6 @@ export function Clouds({ env, mode }: { env: EnvController; mode: SceneMode }) {
     const c = env.ch
     mat.color.copy(WHITE).lerp(GREY, c.cloudDark)
     const drift = env.reducedMotion ? 0 : env.time * (5 + 30 * c.wind)
-    const zShift = mode === 'diorama' ? 0 : -20
     SLOTS.forEach((s, i) => {
       const m = refs.current[i]
       if (!m) return
@@ -83,7 +81,7 @@ export function Clouds({ env, mode }: { env: EnvController; mode: SceneMode }) {
       const k = backOut(presence) * edge * s.s
       m.visible = k > 0.01
       m.scale.setScalar(Math.max(k, 0.001))
-      m.position.set(x, s.y + (env.reducedMotion ? 0 : Math.sin(env.time * 0.35 + s.phase) * 3), s.z + zShift)
+      m.position.set(x, s.y + (env.reducedMotion ? 0 : Math.sin(env.time * 0.35 + s.phase) * 3), s.z)
     })
   })
 

@@ -144,9 +144,10 @@ Exact positions are not critical for v1. Make the config easy to edit, and expos
 
 ## 6. Environment
 
-### 6.1 Scene modes
-- **`studio`**: seamless backdrop or table, colour driven by the time of day.
-- **`diorama`**: a small ground patch around the base (grass and a few miniature trees), floating in a soft gradient. Grass is **instanced**, stylised and short, with wind sway. Trees are lollipop or cone shaped (sage, teal, mustard), like the Etsy references.
+### 6.1 Scene
+- One scene, the **diorama**: a small sandy island in a lagoon around the base, under a sky gradient driven by the time of day.
+- Props (trees, pines, bushes, grass, flowers, rocks, a stump) are **3dgarden** low-poly models (free library), merged into one meshopt GLB (`src/house/assets/scenery-props.glb`), recoloured to the house palette and drawn with the painted-wood material, one instanced mesh per model. Their placement lives in `src/house/config/scenery.ts`, written by the sandbox's layout editor.
+- The studio mode (seamless backdrop) and the procedural cone / lollipop props were removed (Dec 2026).
 
 ### 6.2 Day / night
 - `time` in hours, 0–24. Drives the sun position (arc), light colour and intensity, sky/backdrop gradient, and fog colour.
@@ -196,7 +197,6 @@ GUI buttons: **Play**, **Pause**, **Reset**, **Random message**.
 ```ts
 const house = createHouseScene(containerEl, {
   look: 'plans' | 'natural' | 'plaster' | 'illustration',
-  mode: 'studio' | 'diorama',
   quality: 'auto' | 'low' | 'medium' | 'high',
   debug: boolean,           // also enabled by ?debug in the URL
 });
@@ -219,7 +219,7 @@ If the app is React, wrap it in a `<HouseScene />` component with props mapped t
 
 ### 8.3 Debug GUI
 - Hidden by default. Enabled with `?debug` or a `debug` option.
-- Folders: **Look/Palette** (every colour), **Materials** (roughness, grain scale, paint opacity, bevel), **Camera** (FOV, shots, auto-rotate), **Time** (slider + play cycle), **Weather** (type, intensity, wind, cloud count, snow accumulation), **Environment** (mode, grass density, trees), **Post FX** (each effect on/off and params), **Paper animation** (§7.2 + buttons), **Roof** (lift), **Performance** (quality tier, stats panel, DPR).
+- Folders: **Look/Palette** (every colour), **Materials** (roughness, grain scale, paint opacity, bevel), **Camera** (FOV, shots, auto-rotate), **Time** (slider + play cycle), **Weather** (type, intensity, wind, cloud count, snow accumulation), **Environment** (beach, water, props layout), **Post FX** (each effect on/off and params), **Paper animation** (§7.2 + buttons), **Roof** (lift), **Performance** (quality tier, stats panel, DPR).
 - **Export / import preset as JSON** (copy to clipboard and download), saved to localStorage. The final tuned values ship as the defaults.
 
 ### 8.4 Hardware hook (stub for v1)
@@ -249,7 +249,8 @@ After each milestone, take screenshots (front, back ¾, night, rain) and compare
 - `docs/references/art-direction/*`: scenery and mood (added at M3): low-poly island, bell-jar dioramas, toon lighthouse island, Tolan app screenshot.
 
 ## 12. Decisions made
-- Default scene mode: **`diorama`** (decided after M3, following the new art-direction references). `studio` stays available.
+- Scene: **diorama only** (decided after M3, following the new art-direction references); `studio` removed in Dec 2026.
+- Props: **3dgarden models only** (the procedural props were removed in Dec 2026).
 - Finish: the cream walls are bare wood; every other part is the same wood, painted.
 - Roof height, chimneys and slot: measured from the PDF (§4). Confirm with the designer when the physical prototype exists.
 - Tower top: square pyramid.

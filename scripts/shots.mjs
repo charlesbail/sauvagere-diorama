@@ -18,15 +18,14 @@ const browser = await chromium.launch({
 const errors = []
 const results = {}
 
-/** Opens the demo; standard shots, elevations and baselines pin the studio (the page defaults to the diorama). */
-async function open(ctxOpts = {}, mode = 'studio') {
+/** Opens the demo. */
+async function open(ctxOpts = {}) {
   const ctx = await browser.newContext({ deviceScaleFactor: 1, ...ctxOpts })
   const page = await ctx.newPage()
   page.on('console', (m) => (m.type() === 'error' || m.type() === 'warning') && errors.push(`[${m.type()}] ${m.text()}`))
   page.on('pageerror', (e) => errors.push(`[pageerror] ${e.message}`))
   await page.goto(URL)
   await page.waitForFunction(() => window.__house && window.__house.frames >= 1, null, { timeout: 30000 })
-  await page.evaluate((m) => window.__demo.setMode(m), mode)
   await page.waitForTimeout(700) // poster fade
   return { ctx, page }
 }
@@ -73,11 +72,9 @@ if (what === 'all' || what === 'shots') {
   await card(page).screenshot({ path: `${OUT}/shot-roof-open.png` })
   await page.getByRole('button', { name: 'Close roof' }).click()
   await page.waitForTimeout(1500)
-  // Poster for the PWA: the default view (diorama, three-quarter), small JPEG.
-  await page.evaluate(() => window.__demo.setMode('diorama'))
+  // Poster for the PWA: the default view (three-quarter), small JPEG.
   await page.waitForTimeout(1500)
   const buf = await card(page).screenshot()
-  await page.evaluate(() => window.__demo.setMode('studio'))
   await sharp(buf).resize({ width: 720 }).jpeg({ quality: 72, mozjpeg: true }).toFile('src/house/assets/poster.jpg')
   // Phone framing
   await ctx.close()
@@ -103,34 +100,25 @@ if (what === 'all' || what === 'env') {
     await shot(page, s)
     await card(page).screenshot({ path: `${OUT}/env-${name}.png` })
   }
-  for (const mode of ['studio', 'diorama']) {
-    await page.evaluate((m) => window.__demo.setMode(m), mode)
-    await page.waitForTimeout(800)
-    const p = mode === 'studio' ? '' : 'diorama-'
-    await take(`${p}day`, {})
-    await take(`${p}golden`, { time: times.golden })
-    await take(`${p}night`, { time: times.night })
-    await take(`${p}rain`, { type: 'rain', intensity: 0.8, wind: 5 })
-    await take(`${p}snow`, { type: 'snow', intensity: 0.9, wind: 2 }, 'three-quarter', 9000)
-    if (mode === 'studio') {
-      await take('dawn', { time: times.dawn })
-      await take('blue-hour', { time: times.blue })
-      await take('cloudy', { type: 'cloudy', intensity: 0.8 })
-      await take('fog', { type: 'fog', intensity: 0.9 })
-      await take('storm', { type: 'storm', intensity: 1, wind: 12 })
-      await take('night-back', { time: times.night }, 'back-three-quarter')
-      await page.evaluate(() => window.__demo.setRoofOpen(true))
-      await take('night-roof-open', { time: times.night }, 'three-quarter', 3000)
-      await page.evaluate(() => window.__demo.setRoofOpen(false))
-      await take('rain-back', { type: 'rain', intensity: 0.8, wind: 5 }, 'back-three-quarter')
-    } else {
-      await take('diorama-night-rain', { time: times.night, type: 'rain', intensity: 0.6 })
-      await take('diorama-front', {}, 'front')
-    }
-  }
+  await take('day', {})
+  await take('golden', { time: times.golden })
+  await take('night', { time: times.night })
+  await take('rain', { type: 'rain', intensity: 0.8, wind: 5 })
+  await take('snow', { type: 'snow', intensity: 0.9, wind: 2 }, 'three-quarter', 9000)
+  await take('dawn', { time: times.dawn })
+  await take('blue-hour', { time: times.blue })
+  await take('cloudy', { type: 'cloudy', intensity: 0.8 })
+  await take('fog', { type: 'fog', intensity: 0.9 })
+  await take('storm', { type: 'storm', intensity: 1, wind: 12 })
+  await take('night-rain', { time: times.night, type: 'rain', intensity: 0.6 })
+  await take('front', {}, 'front')
+  await take('night-back', { time: times.night }, 'back-three-quarter')
+  await page.evaluate(() => window.__demo.setRoofOpen(true))
+  await take('night-roof-open', { time: times.night }, 'three-quarter', 3000)
+  await page.evaluate(() => window.__demo.setRoofOpen(false))
+  await take('rain-back', { type: 'rain', intensity: 0.8, wind: 5 }, 'back-three-quarter')
   await ctx.close()
   const phone = await open({ ...devices['Pixel 7'] })
-  await phone.page.evaluate(() => window.__demo.setMode('diorama'))
   await setEnv(phone.page, { ...DAY, type: 'cloudy', intensity: 0.5 })
   await shot(phone.page, 'three-quarter')
   await phone.page.screenshot({ path: `${OUT}/phone-diorama.png` })
@@ -148,7 +136,7 @@ async function waitPhase(page, phases, timeout = 30000) {
 }
 const MSG = 'Bonjour Mamie !\nOn pense fort à toi.\nGros bisous de Lyon.'
 if (what === 'all' || what === 'paper') {
-  const { ctx, page } = await open({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 }, 'diorama')
+  const { ctx, page } = await open({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 })
   await setEnv(page, DAY, 4000)
   const paper = {}
   const print = (opts) => page.evaluate(([t, o]) => { window.__done = false; window.__demo.print(t, o).then(() => (window.__done = true)) }, [MSG, opts])
@@ -228,7 +216,7 @@ if (what === 'all' || what === 'paper') {
   await ctx.close()
 
   // Phone: fps while printing (CPU 4x), medium tier.
-  const phone = await open({ ...devices['Pixel 7'] }, 'diorama')
+  const phone = await open({ ...devices['Pixel 7'] })
   const cdp = await phone.ctx.newCDPSession(phone.page)
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
   await setEnv(phone.page, DAY, 5000)
@@ -340,8 +328,7 @@ if (what === 'all' || what === 'fps') {
     await page.waitForTimeout(800)
     const rotating = await measure(page, 5000)
     await rotate(page, false)
-    // Heaviest M3 case: diorama (grass, trees) + rain, ambient loop then rotating.
-    await page.evaluate(() => window.__demo.setMode('diorama'))
+    // Heaviest case: island + props + rain, ambient loop then rotating.
     await setEnv(page, { ...DAY, type: 'rain', intensity: 1, wind: 6 }, 3000)
     const dioramaRainAmbient = await measure(page, 3000)
     await rotate(page, true)
@@ -484,9 +471,9 @@ const propStats = (page) =>
   })
 
 if (what === 'props' || what === 'props-lineups') {
-  const { ctx, page } = await open({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 }, 'diorama')
+  const { ctx, page } = await open({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 })
   await setEnv(page, DAY)
-  await setProps(page, { enabled: true, lineup: 'off', material: 'original' }, 300)
+  await setProps(page, { lineup: 'off', material: 'original' }, 300)
   await propsReady(page)
   results.props = { sets: {} }
   for (const role of ROLES) {
@@ -514,23 +501,18 @@ if (what === 'props' || what === 'props-lineups') {
     }
     results.props.sets[material] = await propStats(page)
   }
-  await setProps(page, { enabled: false })
-  await shot(page, 'three-quarter')
-  await card(page).screenshot({ path: `${OUT}/before-procedural-props.png` })
   await ctx.close()
 
-  // FPS on a phone (Pixel 7, CPU 4x, auto tier), rotating: built-in props vs 3dgarden set.
+  // FPS on a phone (Pixel 7, CPU 4x, auto tier), rotating: original textures vs house palette.
   results.props.fps = {}
-  for (const material of ['procedural', 'original', 'recoloured']) {
-    const { ctx, page } = await open({ ...devices['Pixel 7'] }, 'diorama')
+  for (const material of ['original', 'recoloured']) {
+    const { ctx, page } = await open({ ...devices['Pixel 7'] })
     const cdp = await ctx.newCDPSession(page)
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
     await setEnv(page, DAY, 4000)
-    if (material !== 'procedural') {
-      await setProps(page, { enabled: true, lineup: 'off', material }, 300)
-      await propsReady(page)
-      await page.waitForTimeout(1500)
-    }
+    await setProps(page, { lineup: 'off', material }, 300)
+    await propsReady(page)
+    await page.waitForTimeout(1500)
     await rotate(page, true)
     await page.waitForTimeout(800)
     const rotating = await measure(page, 5000)

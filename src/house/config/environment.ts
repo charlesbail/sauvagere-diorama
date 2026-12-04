@@ -2,7 +2,6 @@
  * Time, weather and place (PRD §6). Plain data and maths: no three.js, safe in the light shell.
  */
 
-export type SceneMode = 'studio' | 'diorama'
 export type WeatherType = 'clear' | 'cloudy' | 'rain' | 'snow' | 'fog' | 'storm'
 
 export interface Weather {
