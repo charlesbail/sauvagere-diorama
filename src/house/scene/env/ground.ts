@@ -96,17 +96,17 @@ export interface ShoreParams {
 }
 
 export const DEFAULT_SHORE: ShoreParams = {
-  band: 120,
-  height: 16,
-  curve: 2,
-  grassFrom: 0.3,
+  band: 56,
+  height: 39.5,
+  curve: 1,
+  grassFrom: 0,
   grassTo: 0.75,
-  grass: '#8fa883',
-  sand: '#e6d3a8',
-  wetSand: '#cdb88c',
-  shallow: '#a6e6dc',
-  lagoon: '#5fcdc9',
-  deep: '#3aa9bd',
+  grass: '#83b48c',
+  sand: '#c2e6a8',
+  wetSand: '#556c49',
+  shallow: '#b2d8c7',
+  lagoon: '#5fb8cd',
+  deep: '#3a87bd',
   shallowWidth: 140,
 }
 

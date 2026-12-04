@@ -2,7 +2,7 @@
 
 **Project:** Maison tangible / La Sauvagère, a connected wooden house
 **Feature:** An interactive Three.js view of the physical house inside the existing PWA
-**Status:** Ready for implementation (v1)
+**Status:** M1–M4 done in the sandbox. Integration into the app (M5–M10) planned on 2026-12-04, with the app's UI revamp.
 
 ---
 
@@ -169,6 +169,7 @@ Exact positions are not critical for v1. Make the config easy to edit, and expos
 - Weather source: **Open-Meteo** (free, no API key, CORS-enabled): `https://api.open-meteo.com/v1/forecast?latitude=45.738&longitude=4.656&current=weather_code,cloud_cover,precipitation,rain,snowfall,wind_speed_10m,is_day&daily=sunrise,sunset&timezone=Europe%2FParis`
 - Map the WMO `weather_code` to `clear | cloudy | fog | rain | snow | storm`, with intensity from precipitation / cloud cover. Wind drives the cloud drift and the grass sway.
 - Day/night uses **Vaugneray's local time** plus Open-Meteo's sunrise and sunset (not the viewer's timezone).
+- The same request also returns `temperature_2m`: the scene ignores it, but the app shows it with its weather icon, so the app no longer calls Open-Meteo itself (decided 2026-12-04).
 - PWA: this is the **only** allowed network call. Refresh every 15–30 min and only when the app is visible. Cache the last response in localStorage, so the scene works offline with the last known weather. Fall back to `clear` and the computed sun if there is no data.
 - The debug GUI can override live data (a "live / manual" toggle).
 
@@ -218,21 +219,36 @@ If the app is React, wrap it in a `<HouseScene />` component with props mapped t
 - Bundle budget for the scene chunk: aim for ≤ 250 KB gzipped, excluding three.js.
 
 ### 8.3 Debug GUI
+- Lives in the sandbox only (the app's dev-only `/sandbox` route from M6), never in the production app.
 - Hidden by default. Enabled with `?debug` or a `debug` option.
 - Folders: **Look/Palette** (every colour), **Materials** (roughness, grain scale, paint opacity, bevel), **Camera** (FOV, shots, auto-rotate), **Time** (slider + play cycle), **Weather** (type, intensity, wind, cloud count, snow accumulation), **Environment** (beach, water, props layout), **Post FX** (each effect on/off and params), **Paper animation** (§7.2 + buttons), **Roof** (lift), **Performance** (quality tier, stats panel, DPR).
 - **Export / import preset as JSON** (copy to clipboard and download), saved to localStorage. The final tuned values ship as the defaults.
 
 ### 8.4 Hardware hook (stub for v1)
-Add an event layer so the paper animation can later be triggered by a real "printed" event from the ESP32 (WebSocket / MQTT / the existing backend). For v1, `printMessage` is called right after the app sends a message.
+Add an event layer so the paper animation can later be triggered by a real "printed" event from the ESP32 (WebSocket / MQTT / the existing backend). For v1, `printMessage` is called as soon as the message is saved in the database (decided 2026-12-04). The ESP32 already confirms prints through the app's `/api/queue/confirm`; using it is a later step.
 
 ## 9. Milestones
+Done in the sandbox (`sauvagere-diorama`):
 1. **M1 — Geometry and studio**: house from config, orbit controls, studio light, `plans` look. *Check: proportions match the PDF.*
 2. **M2 — Materials and post FX**: wood and paint shaders, bevels, AO, DOF, grain, presets, quality tiers.
 3. **M3 — Time and weather**: day/night cycle, night windows, clouds, rain, snow, fog, diorama mode.
 4. **M4 — Paper animation and debug GUI**: full §7, preset export.
-5. **M5 — PWA integration**: API, lazy loading, performance pass on a real phone.
 
-After each milestone, take screenshots (front, back ¾, night, rain) and compare them with the references.
+Integration into the app (`sauvagere`), replacing the original single "M5 — PWA integration". It now comes with the app's UI revamp (FigCraft file `Sauvagere App 1.0`, "UPDATE" screens and their comments). All app work happens on a dedicated branch, never on `main`.
+
+5. **M5 — Prepare (sandbox)**: bake the tuned debug preset into the module defaults (`looks.ts`, `paper.ts`, `ground.ts`), so the look survives without the debug panel; add the temperature and the WMO code to the live weather (one Open-Meteo call for the app and the scene); rewrite this section. *Check: the page without `?debug` looks like the tuned sandbox.*
+6. **M6 — Move**: import the sandbox's history into `sauvagere` (git subtree). The module goes to `components/house/`; the sandbox (`src/demo`, debug panel, props editor and its dev-only API routes) becomes a `/sandbox` route that only runs under `next dev` (localhost). Leva and the asset tooling are dev dependencies, loaded only by the sandbox. Then archive the `sauvagere-diorama` repo and remove its deployment. *Check: the app is unchanged; `/sandbox` works as before; `/sandbox` returns 404 in a production build.*
+7. **M7 — UI revamp, no 3D yet**: the UPDATE screens (palette, flex layout, menu with the user's last message, writing view gradient behind the navbar, Lucide icons, "Télécharger" = install the PWA). History, Tutorial, Welcome, login and join are restyled with the same tokens. Every existing function stays; the note's text logic and fonts don't change. The diorama container shows the poster image. Can ship on its own.
+8. **M8 — Diorama on Home**: `HouseScene` in the diorama container, the only element of the Home flex column that changes height. The camera fits the house and island to the container. Rotate, zoom and auto-rotate as in the sandbox. One canvas stays mounted for the whole session and pauses while another view covers it. Portrait only: a "turn your phone" overlay in landscape. Desktop: the same layout in a centred column (~430 px). The app's weather label uses the module's live weather.
+9. **M9 — Sending choreography**: one state machine, `idle → sending → sent → idle`, plus `error`.
+   - Sending: the button is disabled; back to Home, the camera zooms out; "envoi en cours" with a spinner inside the diorama container, under a subtle gradient.
+   - Saved in the database: `printMessage()` plays (back-slot shot, unchanged), and "message envoyé" with a checkmark shows during the print. 3 s after the camera is back, the screen returns to its default state.
+   - Error: back to the writing view, the text kept.
+   - The 3D ticket uses the printer's rules (Sono font, `lib/receipt-text.ts`, `receipt_layout.yaml`) and keeps the little heart.
+   - The slot is empty on load. Another person's message is never shown anywhere.
+10. **M10 — Real phones**: fps and battery on recent iPhones and Android phones, desktop, WebGL context loss, reduced motion, the iOS keyboard pinning, bundle budget (§8.2), then deploy.
+
+After each milestone: screenshots, bundle size and fps, then stop for review.
 
 ## 10. Acceptance criteria
 - The house matches the PDF proportions and colours in the `plans` look.
@@ -247,6 +263,7 @@ After each milestone, take screenshots (front, back ¾, night, rain) and compare
 - `docs/references/pinterest/*.jpg`: moodboard (wood, painted roofs, studio photography, stamps, prints, illustration).
 - `docs/references/tiny-glade/*.png`: render mood (AO, tilt-shift, night).
 - `docs/references/art-direction/*`: scenery and mood (added at M3): low-poly island, bell-jar dioramas, toon lighthouse island, Tolan app screenshot.
+- FigCraft file `Sauvagere App 1.0.figcraft` (kept outside the repo): CURRENT and UPDATE screens of the app; the UPDATE comments are the behaviour specs for M7–M9.
 
 ## 12. Decisions made
 - Scene: **diorama only** (decided after M3, following the new art-direction references); `studio` removed in Dec 2026.
@@ -256,3 +273,11 @@ After each milestone, take screenshots (front, back ¾, night, rain) and compare
 - Tower top: square pyramid.
 - Weather and daylight: live data for Vaugneray, France (§6.4).
 - Printing (after M4): the camera closes in on the slot while the ticket prints, and the ticket always stays hanging from the slot (no tear, no fly-away).
+- Integration (2026-12-04): the sandbox moves into the app as a dev-only `/sandbox` route (localhost only); `sauvagere-diorama` is archived after its history is imported. Work happens on a branch, never on `main`.
+- The tuned sandbox values are the module defaults (M5).
+- One Open-Meteo request, shared by the scene and the app (temperature and WMO code included).
+- The 3D ticket prints when the message is saved, not on the ESP32 confirmation. "Message envoyé" shows during the print. On error, back to the writing view.
+- No realtime ticket for other people's messages; another person's message is never shown. The slot is empty on load.
+- Portrait only; the camera fits the house and island to the container; desktop gets the centred mobile column.
+- The 3D ticket text follows the printer's rules and fonts, and keeps the little heart.
+- The FigCraft design file stays outside the repo.

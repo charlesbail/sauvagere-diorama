@@ -12,6 +12,10 @@ export interface Weather {
   wind?: number
   /** Forces the snow cap (0–1) instead of letting it build up while it snows. */
   snowAccumulation?: number
+  /** Live data only: air temperature in °C, for the app's weather label. The scene ignores it. */
+  temperature?: number
+  /** Live data only: the WMO weather code it was mapped from, for the app's weather icon. */
+  code?: number
 }
 
 /** What the scene shows: a moment and the weather. */
@@ -91,10 +95,11 @@ export function sunPosition(date: Date, lat: number = PLACE.lat, lon: number = P
 
 export const OPEN_METEO_URL =
   `https://api.open-meteo.com/v1/forecast?latitude=${PLACE.lat}&longitude=${PLACE.lon}` +
-  '&current=weather_code,cloud_cover,precipitation,rain,snowfall,wind_speed_10m,is_day&daily=sunrise,sunset&timezone=Europe%2FParis'
+  '&current=temperature_2m,weather_code,cloud_cover,precipitation,rain,snowfall,wind_speed_10m,is_day&daily=sunrise,sunset&timezone=Europe%2FParis'
 
 export interface OpenMeteoCurrent {
   weather_code: number
+  temperature_2m?: number
   cloud_cover?: number
   precipitation?: number
   wind_speed_10m?: number
@@ -109,7 +114,7 @@ export function weatherFromOpenMeteo(c: OpenMeteoCurrent): Weather {
     // Measured precipitation can only make it stronger.
     const p = c.precipitation ?? 0
     const i = type === 'rain' || type === 'snow' || type === 'storm' ? Math.max(intensity, Math.min(p / 4, 1)) : intensity
-    return { type, intensity: i, wind }
+    return { type, intensity: i, wind, temperature: c.temperature_2m, code }
   }
   if (code === 0 || code === 1) return pick('clear', code === 0 ? 1 : 0.7)
   if (code === 2 || code === 3) return pick('cloudy', Math.max(code === 2 ? 0.5 : 0.85, cover))

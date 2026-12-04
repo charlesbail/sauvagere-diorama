@@ -28,7 +28,9 @@ house.current?.clearTicket()
   (versions in the sandbox's `package.json`), Next.js 15 and React 19.
 - One network request: Open-Meteo (`live.ts`), only when `weather` is omitted and `live` is not
   false. Runs in the light shell, refreshes every 20 min while the page is visible, caches the
-  last response in localStorage (`sauvagere.weather.v1`) and falls back to clear weather.
+  last response in localStorage (`sauvagere.weather.v2`) and falls back to clear weather.
+  Live weather also carries `temperature` (°C) and the WMO `code`, so the app can show its
+  "5°C" label and icon from the same request instead of calling Open-Meteo itself.
   `useLiveConditions()` and `fetchLiveWeather()` are exported if the app wants the data itself.
 - Time is the clock in Vaugneray (Europe/Paris), whatever the viewer's timezone. The sun position
   is computed for Vaugneray's latitude/longitude; colours follow the sun's elevation.
