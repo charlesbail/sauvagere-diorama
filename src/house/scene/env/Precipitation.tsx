@@ -3,9 +3,8 @@ import type { Group } from 'three'
 import { NO_NORMALS } from '../PostFX'
 import { BufferGeometry, Color, DoubleSide, Float32BufferAttribute, InstancedBufferAttribute, InstancedBufferGeometry, ShaderMaterial, Vector2 } from 'three'
 import { useFrame, useThree } from '@react-three/fiber'
-import type { SceneMode } from '../../config/environment'
 import type { EnvController } from './controller'
-import { FLOOR_Y, PRECIP_RADIUS, groundAt, useShore, waterY, rng } from './ground'
+import { PRECIP_RADIUS, groundAt, useShore, waterY, rng } from './ground'
 
 /*
  * Rain streaks, splashes and snow flakes (PRD §6.3). Each is one draw call; positions are
@@ -145,7 +144,7 @@ const RAIN_NIGHT = new Color('#a3b4d8')
 const SNOW_DAY = new Color('#ffffff')
 const SNOW_NIGHT = new Color('#aab6d6')
 
-export function Precipitation({ env, mode, budget }: { env: EnvController; mode: SceneMode; budget: PrecipBudget }) {
+export function Precipitation({ env, budget }: { env: EnvController; budget: PrecipBudget }) {
   const size = useThree((s) => s.size)
   const viewport = useThree((s) => s.viewport)
   const camera = useThree((s) => s.camera)
@@ -161,8 +160,8 @@ export function Precipitation({ env, mode, budget }: { env: EnvController; mode:
   const shore = useShore()
   const shapeKey = `${shore.band}|${shore.height}|${shore.curve}`
   const sys = useMemo(() => {
-    const R = PRECIP_RADIUS[mode]
-    const r = rng(mode === 'studio' ? 7 : 9)
+    const R = PRECIP_RADIUS
+    const r = rng(9)
 
     // Rain: one quad, instanced.
     const rainGeo = new InstancedBufferGeometry()
@@ -177,7 +176,7 @@ export function Precipitation({ env, mode, budget }: { env: EnvController; mode:
     rainGeo.instanceCount = 0
     const rainMat = material(RAIN_VERT, RAIN_FRAG, {
       uTop: { value: TOP },
-      uBottom: { value: mode === 'diorama' ? waterY() : FLOOR_Y },
+      uBottom: { value: waterY() },
       uSpeed: { value: 950 },
       uLen: { value: 18 },
       uWidth: { value: 0.42 },
@@ -195,7 +194,7 @@ export function Precipitation({ env, mode, budget }: { env: EnvController; mode:
     const splashes: number[] = []
     for (let tries = 0; splashes.length < splashN * 4 && tries < splashN * 20; tries++) {
       const [x, z] = disk(r, R * 0.9)
-      const y = groundAt(x, z, mode)
+      const y = groundAt(x, z)
       if (y !== null) splashes.push(x, y, z, r())
     }
     splashGeo.setAttribute('aSplash', new InstancedBufferAttribute(new Float32Array(splashes), 4))
@@ -216,14 +215,14 @@ export function Precipitation({ env, mode, budget }: { env: EnvController; mode:
     snowGeo.setDrawRange(0, 0)
     const snowMat = material(SNOW_VERT, SNOW_FRAG, {
       uTop: { value: TOP },
-      uBottom: { value: mode === 'diorama' ? waterY() : FLOOR_Y },
+      uBottom: { value: waterY() },
       uSpeed: { value: 55 },
       uScale: { value: 1 },
       uWind: { value: new Vector2() },
     })
     return { rainGeo, rainMat, splashGeo, splashMat, splashN: splashes.length / 4, snowGeo, snowMat }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, budget.rain, budget.snow, shapeKey])
+  }, [budget.rain, budget.snow, shapeKey])
 
   useEffect(
     () => () => {

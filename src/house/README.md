@@ -7,7 +7,7 @@ files by relative path, so it can live anywhere (e.g. `components/house/`).
 import { HouseScene, type HouseHandle } from '@/components/house'
 
 const house = useRef<HouseHandle>(null)
-<HouseScene ref={house} look="plans" mode="diorama" roofOpen={open} className="h-[60dvh] w-full" />
+<HouseScene ref={house} look="plans" roofOpen={open} className="h-[60dvh] w-full" />
 house.current?.setCameraShot('back-three-quarter')
 
 // Time and weather: omit both for live Vaugneray (clock + Open-Meteo), or set them.
@@ -36,8 +36,11 @@ house.current?.clearTicket()
   default fonts).
 - Every dimension lives in `config/houseConfig.ts`; looks/palette in `config/looks.ts`;
   place, sun maths and the weather-code mapping in `config/environment.ts`.
-- Ambient motion (clouds, rain, grass) renders at a capped rate (24/30/60 fps by tier); a clear
-  studio scene renders nothing while idle.
+- Ambient motion (clouds, rain, snow) renders at a capped rate (24/30/60 fps by tier); a clear
+  scene renders nothing while idle.
+- Island props: the 3dgarden models in `assets/scenery-props.glb`, placed by `config/scenery.ts`
+  (house palette, painted wood). The GLB (~90 KB) loads after the first frame. `scenery={{ props: false }}`
+  hides them.
 - Prints queue: calls made before the 3D chunk is ready, or while a ticket is printing, play in
   order. The ticket text is drawn on a canvas with the system monospace font (no font download);
   it reads upright from behind the house. Parameters and defaults: `config/paper.ts`

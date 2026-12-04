@@ -1,4 +1,4 @@
-import type { LookName, QualitySetting, SceneMode, WeatherType } from '@/src/house'
+import type { LookName, QualitySetting, WeatherType } from '@/src/house'
 
 /** Time & weather as the demo drives them: live unless a "manual" box is ticked. */
 export interface EnvState {
@@ -18,7 +18,6 @@ export const WEATHER: WeatherType[] = ['clear', 'cloudy', 'rain', 'snow', 'fog',
 /** Demo state shared by the page's controls and the debug GUI. */
 export interface SharedState {
   look: LookName
-  mode: SceneMode
   roofOpen: boolean
   quality: QualitySetting
   autoRotate: boolean

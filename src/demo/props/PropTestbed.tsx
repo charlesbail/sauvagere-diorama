@@ -1,24 +1,21 @@
 'use client'
 
-import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
-import { DoubleSide, InstancedMesh, MathUtils, MeshStandardMaterial, Object3D, type BufferGeometry, type Material } from 'three'
+import { useEffect, useMemo } from 'react'
+import type { BufferGeometry, Material } from 'three'
 import { useThree, type ThreeEvent } from '@react-three/fiber'
 import { useSceneEnv } from '@/src/house/scene/env/context'
 import { BASE, heightAt, useShore } from '@/src/house/scene/env/ground'
-import { createWoodMaterial, setFinish } from '@/src/house/scene/woodMaterial'
-import { setWood } from '@/src/house/scene/geometry'
-import { bakePaletteColors } from './recolour'
+import { CASTS, type PropModel } from '@/src/house/scene/env/scenery/models'
+import { PropInstances, usePaintedModels, usePropModels } from '@/src/house/scene/env/scenery/Scenery'
 import { CANDIDATES, ROLES, usePropsState, type Role } from './store'
 import { SINGLE_ROW_Z, TREE_ROLES } from './frames'
-import { CASTS, loadMerged, type Loaded } from './models'
 import { MODELS, type SceneryProp } from '../scenery/format'
 import { getEditor, setEditor, useEditor } from '../scenery/store'
 
 /*
- * Sandbox-only test bed for the picked 3dgarden props (scenery milestone 1). Loads the merged
- * meshopt GLB from src/house/assets (local decoder), bakes each model at the house's 1:50 scale
- * (1 m = 20 mm), and shows either the scenery.ts layout around the house (edited with the layout
- * editor, which picks props here) or a side-by-side lineup.
+ * Sandbox debug view of the 3dgarden props. Same models, material and placement code as the
+ * house module (scene/env/scenery), but the layout is the one the layout editor holds (live
+ * edits, picking), and it can also show the candidates side by side or with their original textures.
  */
 
 /* ---------- Lineups: candidates side by side in front of the house ---------- */
@@ -26,7 +23,7 @@ import { getEditor, setEditor, useEditor } from '../scenery/store'
 // Front zone of the island: z from the base's front edge (≈ 85) to ≈ 250.
 const ROW_Z: Record<Role, number> = { 'big-tree': BASE.hz + 25, 'small-tree': BASE.hz + 62, bush: BASE.hz + 95, rock: BASE.hz + 122, extra: BASE.hz + 122, grass: BASE.hz + 145, flowers: BASE.hz + 162 }
 
-function lineupLayout(items: Loaded[], z: number, gap: number) {
+function lineupLayout(items: PropModel[], z: number, gap: number) {
   const widths = items.map((l) => l.geometry.boundingBox!.max.x - l.geometry.boundingBox!.min.x)
   const total = widths.reduce((a, w) => a + w, 0) + gap * (items.length - 1)
   let x = -total / 2
@@ -43,43 +40,14 @@ export function PropTestbed() {
   const invalidate = useThree((s) => s.invalidate)
   const st = usePropsState()
   useShore() // props stand on the beach: re-place them when it changes
-  const [loaded, setLoaded] = useState<Map<string, Loaded>>(new Map())
+  const models = usePropModels()
+  const loaded = models ?? EMPTY
+  // House palette / painted wood (the house's look), unless comparing with the original textures.
+  const painted = usePaintedModels(st.material === 'recoloured' ? models : null, env.uniforms, detail)
 
-  // One request: the merged GLB (≈ 66 KB gzip).
-  useEffect(() => {
-    let alive = true
-    loadMerged().then((m) => {
-      if (alive) setLoaded(m)
-    })
-    return () => {
-      alive = false
-    }
-  }, [])
-
-  // Recoloured variants: palette vertex colours + the house's painted-wood material.
-  const painted = useMemo(() => {
-    const m = new Map<string, { geometry: BufferGeometry; material: MeshStandardMaterial }>()
-    if (st.material !== 'recoloured') return m
-    loaded.forEach((l, slug) => {
-      const g = l.geometry.clone()
-      bakePaletteColors(g, l.map)
-      setWood(g, { grain: [0, 1, 0], seed: (slug.length * 0.137) % 1 })
-      const mat = createWoodMaterial(env.uniforms, detail)
-      mat.vertexColors = true
-      mat.color.set('#ffffff')
-      mat.roughness = 0.85
-      mat.side = DoubleSide
-      setFinish(mat, 'paint')
-      m.set(slug, { geometry: g, material: mat })
-    })
-    return m
-  }, [loaded, st.material, env, detail])
-  useEffect(() => () => painted.forEach((p) => (p.geometry.dispose(), p.material.dispose())), [painted])
-
-  const look = (slug: string) => {
+  const look = (slug: string): { geometry: BufferGeometry; material: Material } => {
     const l = loaded.get(slug)!
-    const p = painted.get(slug)
-    return p ?? { geometry: l.geometry, material: l.original }
+    return painted.get(slug) ?? { geometry: l.geometry, material: l.original }
   }
   const scaleOf = (r: Role) => (TREE_ROLES.includes(r) ? st.treeScale : st.groundScale)
 
@@ -100,7 +68,7 @@ export function PropTestbed() {
       const z = st.lineup === 'all' ? ROW_Z[role] : SINGLE_ROW_Z
       const gap = (role === 'grass' || role === 'flowers' ? 8 : 16) * (st.lineup === 'all' ? 1.8 : 1)
       const xOff = st.lineup === 'all' && role === 'extra' ? 130 : st.lineup === 'all' && role === 'rock' ? -20 : 0
-      return lineupLayout(items, z, gap / s).map(({ l, x, z }) => ({ role, slug: l.c.slug, x: x * s + xOff, z, s }))
+      return lineupLayout(items, z, gap / s).map(({ l, x, z }) => ({ role, slug: l.slug, x: x * s + xOff, z, s }))
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded, st.lineup, st.treeScale, st.groundScale])
@@ -113,7 +81,7 @@ export function PropTestbed() {
       {st.lineup === 'off' &&
         MODELS.map(({ slug, role }) => {
           const { geometry, material } = look(slug)
-          return <ModelInstances key={slug} geometry={geometry} material={material} props={byModel.get(slug) ?? []} casts={CASTS.includes(role)} />
+          return <PropInstances key={slug} geometry={geometry} material={material} props={byModel.get(slug) ?? []} casts={CASTS.includes(role)} onPick={pick} />
         })}
       {lineup.map(({ role, slug, x, z, s }) => {
         const { geometry, material } = look(slug)
@@ -125,46 +93,12 @@ export function PropTestbed() {
   )
 }
 
-/* ---------- The layout: one InstancedMesh per model, pickable in the editor ---------- */
+const EMPTY = new Map<string, PropModel>()
 
-const tmp = new Object3D()
-
-function ModelInstances({ geometry, material, props, casts }: { geometry: BufferGeometry; material: Material; props: SceneryProp[]; casts: boolean }) {
-  const invalidate = useThree((s) => s.invalidate)
-  const shore = useShore()
-  // Room to add props without rebuilding the mesh on every drop.
-  const capacity = Math.max(16, Math.ceil((props.length + 1) / 16) * 16)
-  const im = useMemo(() => {
-    const m = new InstancedMesh(geometry, material, capacity)
-    m.castShadow = casts
-    m.receiveShadow = true
-    return m
-  }, [geometry, material, capacity, casts])
-  useEffect(() => () => im.dispose(), [im])
-
-  useLayoutEffect(() => {
-    props.forEach((p, i) => {
-      tmp.position.set(p.x, heightAt(p.x, p.z), p.z)
-      tmp.rotation.set(0, MathUtils.degToRad(p.rot), 0)
-      tmp.scale.setScalar(p.scale)
-      tmp.updateMatrix()
-      im.setMatrixAt(i, tmp.matrix)
-    })
-    im.count = props.length
-    im.instanceMatrix.needsUpdate = true
-    im.computeBoundingSphere()
-    im.computeBoundingBox()
-    invalidate()
-  }, [im, props, invalidate, shore])
-
-  const onClick = (e: ThreeEvent<MouseEvent>) => {
-    const s = getEditor()
-    // Place mode: the click goes through to the ground.
-    if (!s.editing || s.placing || e.delta > 4 || e.instanceId === undefined) return
-    e.stopPropagation()
-    const p = props[e.instanceId]
-    if (p) setEditor({ selected: p.id })
-  }
-
-  return <primitive object={im} onClick={onClick} />
+/** Layout editor: a click on a prop selects it (place mode lets the click through to the ground). */
+function pick(p: SceneryProp, e: ThreeEvent<MouseEvent>) {
+  const s = getEditor()
+  if (!s.editing || s.placing || e.delta > 4) return
+  e.stopPropagation()
+  setEditor({ selected: p.id })
 }

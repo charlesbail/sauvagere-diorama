@@ -76,7 +76,7 @@ export function EditorPanel() {
   }, [s.dirty])
 
   const toggle = () => {
-    if (!s.editing) setProps({ enabled: true, lineup: 'off' })
+    if (!s.editing) setProps({ lineup: 'off' })
     setEditor({ editing: !s.editing, placing: null })
   }
 

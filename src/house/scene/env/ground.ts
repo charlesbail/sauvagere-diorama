@@ -1,9 +1,8 @@
 import { useSyncExternalStore } from 'react'
 import { houseConfig } from '../../config/houseConfig'
 import { computeLayout } from '../../config/layout'
-import type { SceneMode } from '../../config/environment'
 
-/* Shared ground layout: studio floor, diorama island, and where rain can land. */
+/* Shared ground layout: the island, and where rain can land. */
 
 export const L = computeLayout(houseConfig)
 /** Floor / island top (the base plate sits on it). */
@@ -154,9 +153,9 @@ export function islandHeight(x: number, z: number): number {
   return waterY() + shore.height * shoreProfile(shoreDistance(x, z) / shore.band)
 }
 
-/** Where props stand: the island ground in diorama mode, the flat floor in the studio. */
-export function heightAt(x: number, z: number, mode: SceneMode = 'diorama'): number {
-  if (mode === 'studio' || onBase(x, z)) return FLOOR_Y
+/** Where props stand: the island ground (the floor level on the base's footprint). */
+export function heightAt(x: number, z: number): number {
+  if (onBase(x, z)) return FLOOR_Y
   return Math.max(islandHeight(x, z), waterY() - 40)
 }
 
@@ -175,15 +174,14 @@ export function underRoof(x: number, z: number) {
 }
 
 /** Height of the ground at (x, z), or null where nothing catches a raindrop. */
-export function groundAt(x: number, z: number, mode: SceneMode): number | null {
+export function groundAt(x: number, z: number): number | null {
   if (underRoof(x, z)) return null
   if (onBase(x, z)) return 0
-  if (mode === 'diorama') return insideIsland(x, z) ? islandHeight(x, z) : waterY()
-  return FLOOR_Y
+  return insideIsland(x, z) ? islandHeight(x, z) : waterY()
 }
 
 /** Radius of the volume where rain and snow fall. */
-export const PRECIP_RADIUS: Record<SceneMode, number> = { studio: 330, diorama: 390 }
+export const PRECIP_RADIUS = 390
 
 /** Tiny deterministic PRNG (mulberry32), for stable layouts. */
 export function rng(seed: number) {

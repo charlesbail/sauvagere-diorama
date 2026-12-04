@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react'
 import type { LookName, LookOverrides } from './config/looks'
-import type { Conditions, SceneMode, Weather, WeatherType } from './config/environment'
+import type { Conditions, Weather, WeatherType } from './config/environment'
 import type { PaperParams, PrintOptions } from './config/paper'
 
-export type { Conditions, LookName, LookOverrides, PaperParams, PrintOptions, SceneMode, Weather, WeatherType }
+export type { Conditions, LookName, LookOverrides, PaperParams, PrintOptions, Weather, WeatherType }
 export type QualitySetting = 'auto' | QualityTier
 export type QualityTier = 'low' | 'medium' | 'high'
 export type CameraShot = 'front' | 'back' | 'three-quarter' | 'back-three-quarter' | 'top'
@@ -17,8 +17,6 @@ export interface HouseSceneProps {
   roofOpen?: boolean
   /** Shot used when the scene first appears. Use the handle's setCameraShot() to move later. */
   initialShot?: CameraShot
-  /** `diorama` (default: small island with trees and grass) or `studio` (object on a seamless backdrop). */
-  mode?: SceneMode
   /**
    * Time of day: hours (0–24) on the clock in Vaugneray, or an absolute Date.
    * Omitted → the current time in Vaugneray (updates every minute).
@@ -47,14 +45,14 @@ export interface HouseSceneProps {
   onReady?: () => void
   /** Called when the effective quality tier changes (auto pick or downgrade). */
   onQualityChange?: (tier: QualityTier) => void
-  /** Diorama scenery options. `props: false` hides the built-in trees, rocks, bushes, grass and flowers (the island stays). */
+  /** Scenery options. `props: false` hides the 3dgarden trees, plants and rocks (the island stays). */
   scenery?: SceneryOptions
   /** Extra three.js content rendered inside the canvas (R3F elements); `useSceneEnv()` gives it the scene's environment. */
   children?: ReactNode
 }
 
 export interface SceneryOptions {
-  /** Built-in procedural props on the island. Default true. */
+  /** The 3dgarden props placed by config/scenery.ts. Default true. */
   props?: boolean
 }
 

@@ -16,16 +16,14 @@ import {
   type PaperParams,
   type QualitySetting,
   type QualityTier,
-  type SceneMode,
   type WeatherType,
 } from '@/src/house'
 import { DEFAULT_ENV, WEATHER, type EnvState, type SharedState } from './state'
-import { getProps, setProps, usePropsState } from './props/store'
+import { getProps, setProps } from './props/store'
 import { lineupFrame } from './props/frames'
 import { EditorPanel } from './scenery/EditorPanel'
-import { useEditor } from './scenery/store'
 
-// 3dgarden scenery test run (debug only): its own chunk, with GLTFLoader + DRACOLoader.
+// Debug view: the sandbox draws its own copy of the 3dgarden props (lineups, live layout edits).
 // React.lazy (not next/dynamic): it renders inside the R3F canvas, where only three.js elements are allowed.
 const PropTestbed = lazy(() => import('./props/PropTestbed').then((m) => ({ default: m.PropTestbed })))
 // Layout editor, in-canvas half (camera, grid, gizmo). Same chunk rules as the test bed.
@@ -53,22 +51,18 @@ export function Demo() {
   const [autoRotate, setAutoRotate] = useState(false)
   const [mounted, setMounted] = useState(true)
   const [overrides, setOverrides] = useState<LookOverrides | undefined>()
-  const [mode, setMode] = useState<SceneMode>('diorama')
   const [env, setEnv] = useState<EnvState>(DEFAULT_ENV)
   const [conditions, setConditions] = useState<Conditions | null>(null)
   const [playing, setPlaying] = useState(false)
   const [paper, setPaper] = useState<PaperParams | undefined>()
   const [fov, setFov] = useState(25)
-  const props = usePropsState()
-  const editor = useEditor()
 
   const shared = useMemo<SharedState>(
-    () => ({ look, mode, roofOpen, quality, autoRotate, playing, env }),
-    [look, mode, roofOpen, quality, autoRotate, playing, env],
+    () => ({ look, roofOpen, quality, autoRotate, playing, env }),
+    [look, roofOpen, quality, autoRotate, playing, env],
   )
   const setShared = useCallback((s: SharedState) => {
     setLook(s.look)
-    setMode(s.mode)
     setRoofOpen(s.roofOpen)
     setQuality(s.quality)
     setAutoRotate(s.autoRotate)
@@ -95,7 +89,6 @@ export function Demo() {
     const w = window as unknown as { __demo?: unknown }
     w.__demo = {
       setEnv: (e: Partial<EnvState>) => setEnv((s) => ({ ...s, ...e })),
-      setMode,
       setLook,
       setRoofOpen,
       setQuality,
@@ -135,7 +128,6 @@ export function Demo() {
           look={look}
           overrides={overrides}
           roofOpen={roofOpen}
-          mode={mode}
           time={env.manualTime ? env.time : undefined}
           weather={env.manualWeather ? { type: env.type, intensity: env.intensity, wind: env.wind, snowAccumulation: env.snow } : undefined}
           paper={paper}
@@ -145,14 +137,15 @@ export function Demo() {
           autoRotate={autoRotate}
           onQualityChange={setTier}
           className="h-[62dvh] w-full rounded-3xl bg-[#E8E4DE] shadow-sm"
-          scenery={{ props: !(debug && props.enabled) }}
+          // Debug: the test bed replaces the house's own props (same models, layout and material).
+          scenery={{ props: !debug }}
         >
-          {debug && props.enabled && (
+          {debug && (
             <Suspense fallback={null}>
               <PropTestbed />
             </Suspense>
           )}
-          {debug && (props.enabled || editor.editing) && (
+          {debug && (
             <Suspense fallback={null}>
               <SceneryEditor />
             </Suspense>
@@ -191,13 +184,6 @@ export function Demo() {
               {formatHours(localHours(conditions.date))} in Vaugneray · {conditions.weather.type} {Math.round(conditions.weather.intensity * 100)}% · {conditions.source}
             </span>
           )}
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {(['studio', 'diorama'] as const).map((m) => (
-            <button key={m} className="btn" aria-pressed={mode === m} onClick={() => setMode(m)}>
-              {m === 'studio' ? 'Studio' : 'Diorama'}
-            </button>
-          ))}
         </div>
         <label className="flex items-center gap-3">
           <input type="checkbox" checked={env.manualTime} onChange={(e) => setEnv({ ...env, manualTime: e.target.checked })} />

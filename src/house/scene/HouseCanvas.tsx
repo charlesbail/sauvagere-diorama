@@ -5,7 +5,7 @@ import { NeutralToneMapping, PCFShadowMap } from 'three'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { OrthographicCamera } from '@react-three/drei'
 import { resolveLook } from '../config/looks'
-import type { CameraShot, Conditions, HouseSceneProps, QualityTier, SceneMode } from '../types'
+import type { CameraShot, Conditions, HouseSceneProps, QualityTier } from '../types'
 import { CameraRig, type RigApi } from './CameraRig'
 import { House } from './House'
 import { LOWER, TIERS, detectTier } from './quality'
@@ -17,6 +17,7 @@ import { Stage } from './env/Stage'
 import { Clouds } from './env/Clouds'
 import { Precipitation } from './env/Precipitation'
 import { Diorama } from './env/Diorama'
+import { Scenery } from './env/scenery/Scenery'
 import { SceneEnvContext } from './env/context'
 import { Paper, type PrintApi } from './Paper'
 import { DEFAULT_PAPER } from '../config/paper'
@@ -35,7 +36,6 @@ export interface HouseCanvasProps extends Omit<HouseSceneProps, 'className' | 'p
 export default function HouseCanvas({
   look = 'plans',
   overrides,
-  mode = 'diorama',
   conditions,
   quality = 'auto',
   roofOpen = false,
@@ -84,14 +84,15 @@ export default function HouseCanvas({
         gl={{ antialias: false, powerPreference: 'high-performance', toneMapping: NeutralToneMapping, toneMappingExposure: resolved.exposure }}
         aria-hidden
       >
-        <EnvDriver env={env} conditions={conditions} background={resolved.background} mode={mode} reducedMotion={reducedMotion} ambientFps={settings.ambientFps} />
-        <Stage env={env} tier={settings} detail={settings.woodDetail} mode={mode} />
+        <EnvDriver env={env} conditions={conditions} background={resolved.background} reducedMotion={reducedMotion} ambientFps={settings.ambientFps} />
+        <Stage env={env} tier={settings} />
         <House look={resolved} roofOpen={roofOpen} reducedMotion={reducedMotion} detail={settings.woodDetail} uniforms={env.uniforms} env={env} />
-        {mode === 'diorama' && <Diorama env={env} detail={settings.woodDetail} budget={settings.diorama} props={scenery?.props !== false} />}
+        <Diorama env={env} detail={settings.woodDetail} />
+        {scenery?.props !== false && <Scenery uniforms={env.uniforms} detail={settings.woodDetail} />}
         {children && <SceneEnvContext.Provider value={sceneEnv}>{children}</SceneEnvContext.Provider>}
-        <Clouds env={env} mode={mode} />
-        <Precipitation env={env} mode={mode} budget={settings.precip} />
-        <Paper mode={mode} defaults={paperDefaults} rigRef={rigRef} apiRef={printRef} reducedMotion={reducedMotion} />
+        <Clouds env={env} />
+        <Precipitation env={env} budget={settings.precip} />
+        <Paper defaults={paperDefaults} rigRef={rigRef} apiRef={printRef} reducedMotion={reducedMotion} />
         {/* Elevations (debug) compare flat renders with the plans: no post there. */}
         {!elevation && <PostFX tier={settings} post={resolved.post} env={env} />}
         <CameraRig
@@ -101,7 +102,6 @@ export default function HouseCanvas({
           enabled={!elevation}
           container={container}
           apiRef={rigRef}
-          mode={mode}
           fov={fov}
         />
         {elevation && <ElevationCamera {...elevation} />}
@@ -129,23 +129,22 @@ interface EnvDriverProps {
   env: EnvController
   conditions: Conditions
   background: string
-  mode: SceneMode
   reducedMotion: boolean
   ambientFps: number
 }
 
 /**
  * Feeds the controller and advances it first in every frame. Transitions render at full rate;
- * ambient motion (clouds, rain, grass) ticks at the tier's capped rate to save battery, and
- * nothing renders when nothing moves (clear studio, no interaction).
+ * ambient motion (clouds, rain, snow) ticks at the tier's capped rate to save battery, and
+ * nothing renders when nothing moves (clear sky, no interaction).
  */
-function EnvDriver({ env, conditions, background, mode, reducedMotion, ambientFps }: EnvDriverProps) {
+function EnvDriver({ env, conditions, background, reducedMotion, ambientFps }: EnvDriverProps) {
   const invalidate = useThree((s) => s.invalidate)
 
   useLayoutEffect(() => {
-    env.set(conditions, background, mode, reducedMotion)
+    env.set(conditions, background, reducedMotion)
     invalidate()
-  }, [env, conditions, background, mode, reducedMotion, invalidate])
+  }, [env, conditions, background, reducedMotion, invalidate])
 
   useFrame((state, dt) => {
     if (env.update(dt)) state.invalidate()

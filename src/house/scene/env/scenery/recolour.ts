@@ -1,5 +1,5 @@
 import { BufferGeometry, Color, Float32BufferAttribute, Vector2, type Texture } from 'three'
-import { palette } from '@/src/house/config/looks'
+import { palette } from '../../../config/looks'
 
 /*
  * "Recoloured" look: each vertex takes the colour of the 3dgarden atlas under its UV, then that

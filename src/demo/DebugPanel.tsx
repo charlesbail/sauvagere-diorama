@@ -82,7 +82,6 @@ const LOOK_KEYS = Object.keys(lookValues('plans'))
 function sharedToFlat(s: SharedState): Flat {
   return {
     look: s.look,
-    mode: s.mode,
     roofOpen: s.roofOpen,
     quality: s.quality,
     autoRotate: s.autoRotate,
@@ -97,12 +96,11 @@ function sharedToFlat(s: SharedState): Flat {
     snowCover: s.env.snow ?? 0,
   }
 }
-const SHARED_KEYS = Object.keys(sharedToFlat({ look: 'plans', mode: 'diorama', roofOpen: false, quality: 'auto', autoRotate: false, playing: false, env: { manualTime: false, time: 0, manualWeather: false, type: 'clear', intensity: 0, wind: 0 } }))
+const SHARED_KEYS = Object.keys(sharedToFlat({ look: 'plans', roofOpen: false, quality: 'auto', autoRotate: false, playing: false, env: { manualTime: false, time: 0, manualWeather: false, type: 'clear', intensity: 0, wind: 0 } }))
 
 function flatToShared(v: Flat, prev: SharedState): SharedState {
   return {
     look: v.look as SharedState['look'],
-    mode: v.mode as SharedState['mode'],
     roofOpen: v.roofOpen as boolean,
     quality: v.quality as SharedState['quality'],
     autoRotate: v.autoRotate as boolean,
@@ -286,7 +284,6 @@ export default function DebugPanel({ house, shared, setShared, tier, onOverrides
     ),
     Environment: folder(
       {
-        mode: { value: shared.mode, options: ['diorama', 'studio'] },
         Beach: folder({
           shoreBand: { ...r(DEFAULT_SHORE.band, 20, 200, 1), label: 'slope width' },
           shoreHeight: { ...r(DEFAULT_SHORE.height, 2, 40, 0.5), label: 'height' },
@@ -399,8 +396,8 @@ export default function DebugPanel({ house, shared, setShared, tier, onOverrides
     else window.alert('Not a La Sauvagère preset.')
   }
 
-  // Restore the auto-saved tuning once (look, materials, post FX, paper, FOV). Time, weather,
-  // mode and roof start from the page defaults; imported presets still set them.
+  // Restore the auto-saved tuning once (look, materials, post FX, paper, FOV). Time, weather
+  // and roof start from the page defaults; imported presets still set them.
   useEffect(() => {
     const saved = localStorage.getItem(STORAGE_KEY)
     // Repo preset first, then this browser's auto-save on top.
@@ -535,7 +532,7 @@ function codeDefaults(): Flat {
   }
 }
 const ALL_KEYS = new Set([...Object.keys(codeDefaults()), ...SHARED_KEYS, ...LOOK_KEYS])
-/** Saved in the repo file: the tuning, not time / weather / mode (those follow the page). */
+/** Saved in the repo file: the tuning, not time / weather (those follow the page). */
 const SAVE_KEYS = [...ALL_KEYS].filter((k) => k === 'look' || !SHARED_KEYS.includes(k))
 
 /** The code defaults with the repo preset on top. */
@@ -557,7 +554,7 @@ function parsePreset(text: string): Flat | null {
   try {
     const data = JSON.parse(text) as { app?: string; values?: Flat }
     if (data.app !== 'sauvagere-diorama' || !data.values) return null
-    const ref = { ...codeDefaults(), ...sharedToFlat({ look: 'plans', mode: 'diorama', roofOpen: false, quality: 'auto', autoRotate: false, playing: false, env: { manualTime: false, time: 0, manualWeather: false, type: 'clear', intensity: 0, wind: 0 } }) }
+    const ref = { ...codeDefaults(), ...sharedToFlat({ look: 'plans', roofOpen: false, quality: 'auto', autoRotate: false, playing: false, env: { manualTime: false, time: 0, manualWeather: false, type: 'clear', intensity: 0, wind: 0 } }) }
     const out: Flat = {}
     for (const [k, val] of Object.entries(data.values)) if (k in ref && typeof val === typeof ref[k]) out[k] = val
     return out
